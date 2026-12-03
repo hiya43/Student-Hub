@@ -46,6 +46,9 @@ temp/
 .idea/
 .DS_Store
 Thumbs.db
-
+# Internal development reports
+BUG_FIX_REPORT.md
+DATABASE_VERIFICATION.md
+OLLAMA_VERIFICATION.md
 # Archives
 *.zip
