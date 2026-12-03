@@ -1,0 +1,34 @@
+{
+  "name": "student-hub",
+  "version": "1.0.0",
+  "description": "Student Hub — Campus OS Full-Stack Community & Marketplace Platform",
+  "scripts": {
+    "install:all": "npm --prefix server install && npm --prefix client install",
+    "start": "node scripts/start-all.js",
+    "start:server": "npm --prefix server start",
+    "start:client": "npm --prefix client run dev",
+    "dev:server": "npm --prefix server run dev",
+    "build": "npm --prefix client run build",
+    "build:client": "npm --prefix client run build",
+    "lint": "npm --prefix client run lint && npm --prefix server run lint",
+    "test": "npm --prefix server test",
+    "test:server": "npm --prefix server test",
+    "test:e2e": "node --test tests/e2e.test.mjs",
+    "seed": "npm --prefix server run seed",
+    "create-admin": "npm --prefix server run create-admin",
+    "migrate:sqlite": "npm --prefix server run migrate:sqlite"
+  },
+  "keywords": [
+    "student-hub",
+    "react",
+    "express",
+    "mongodb",
+    "mongoose",
+    "ollama",
+    "campus-os"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "playwright": "^1.65.1"
+  }
+}

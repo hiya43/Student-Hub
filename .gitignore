@@ -1,0 +1,51 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+.vite/
+
+# Uploaded user files
+uploads/
+
+# Database files and backups
+*.db
+*.sqlite
+*.sqlite3
+*.bson
+dump/
+backups/
+data/db/
+
+# Logs
+*.log
+logs/
+
+# Testing
+coverage/
+playwright-report/
+test-results/
+.cache/
+.auth/
+
+# Temporary files
+tmp/
+temp/
+
+# IDE and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Archives
+*.zip

@@ -1,0 +1,39 @@
+{
+  "name": "student-hub-server",
+  "version": "1.0.0",
+  "description": "Student Hub Campus Web Application - Backend API",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "lint": "node -e \"const fs=require('fs'),cp=require('child_process'),p=require('path');function walk(d){for(const f of fs.readdirSync(d,{withFileTypes:true})){const fp=p.join(d,f.name);if(f.isDirectory()&&f.name!=='node_modules'&&f.name!=='uploads')walk(fp);else if(f.isFile()&&f.name.endsWith('.js'))cp.execFileSync(process.execPath,['--check',fp],{stdio:'inherit'});}}walk('.');\"",
+    "seed": "node scripts/seed.js",
+    "create-admin": "node scripts/createAdmin.js",
+    "migrate:sqlite": "node scripts/migrateSqlite.js",
+    "test": "node --test tests/**/*.test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.1",
+    "express-rate-limit": "^7.4.1",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.8.2",
+    "multer": "^1.4.5-lts.1",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^10.1.2",
+    "supertest": "^7.0.0"
+  },
+  "keywords": [
+    "student-hub",
+    "campus",
+    "marketplace",
+    "community"
+  ],
+  "license": "MIT"
+}
