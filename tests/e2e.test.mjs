@@ -2,6 +2,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
@@ -45,7 +46,13 @@ function findChromiumExecutable() {
       }
     }
   }
-  return undefined;
+  const systemCandidates = [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  ];
+  return systemCandidates.find((p) => fs.existsSync(p));
 }
 
 describe('Student Hub — Playwright End-to-End Browser Suite', () => {
@@ -110,7 +117,7 @@ describe('Student Hub — Playwright End-to-End Browser Suite', () => {
     });
 
     baseUrl = `http://127.0.0.1:${webServer.address().port}`;
-    testPngPath = path.resolve('server/uploads/e2e-test-item.png');
+    testPngPath = path.join(os.tmpdir(), 'e2e-test-item.png');
     fs.writeFileSync(testPngPath, VALID_PNG_BUFFER);
 
     const executablePath = findChromiumExecutable();
@@ -129,8 +136,11 @@ describe('Student Hub — Playwright End-to-End Browser Suite', () => {
   it('should enforce dark mode, remove Library, and complete full buyer-seller-notification-admin workflow across desktop & mobile', async () => {
     const consoleErrors = [];
 
-    // 1. Seller Context (Desktop 1280x800)
-    const sellerCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    // 1. Seller Context (Desktop 1280x800, dark system color scheme)
+    const sellerCtx = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      colorScheme: 'dark',
+    });
     const sellerPage = await sellerCtx.newPage();
     sellerPage.on('pageerror', (err) => consoleErrors.push(err.message));
 
@@ -139,6 +149,18 @@ describe('Student Hub — Playwright End-to-End Browser Suite', () => {
     // Verify Dark Mode background (#0B0D12 -> rgb(11, 13, 18))
     const bgColor = await sellerPage.evaluate(() => getComputedStyle(document.body).backgroundColor);
     assert.equal(bgColor, 'rgb(11, 13, 18)');
+
+    // Toggle to Light Mode (#F8FAFC -> rgb(248, 250, 252)) and verify persistence across reload
+    await sellerPage.getByTestId('theme-toggle-btn').click();
+    const lightBg = await sellerPage.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    assert.equal(lightBg, 'rgb(248, 250, 252)');
+    await sellerPage.reload({ waitUntil: 'networkidle' });
+    const lightBgAfterReload = await sellerPage.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    assert.equal(lightBgAfterReload, 'rgb(248, 250, 252)');
+    // Switch back to Dark Mode
+    await sellerPage.getByTestId('theme-toggle-btn').click();
+    const darkBgAgain = await sellerPage.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    assert.equal(darkBgAgain, 'rgb(11, 13, 18)');
 
     // Register Seller
     await sellerPage.getByRole('button', { name: /Don't have an account\? Create one/i }).click();
@@ -178,6 +200,12 @@ describe('Student Hub — Playwright End-to-End Browser Suite', () => {
     await sellerPage.getByRole('button', { name: /Publish Listing/i }).click();
 
     await sellerPage.getByText('E2E Scientific Calculator').first().waitFor({ state: 'visible' });
+
+    // Verify GridFS image URL rendered and loaded
+    await sellerPage.waitForFunction(() => {
+      const imgs = Array.from(document.querySelectorAll('img'));
+      return imgs.some((img) => img.getAttribute('src')?.startsWith('/api/images/') && img.complete && img.naturalWidth > 0);
+    });
 
     // 2. Buyer Context (Mobile 390x844)
     const buyerCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -236,8 +264,8 @@ describe('Student Hub — Playwright End-to-End Browser Suite', () => {
     await sellerPage.getByRole('button', { name: /Mark Completed/i }).click();
     await sellerPage.getByText(/This transaction conversation is read-only/i).waitFor({ state: 'visible' });
 
-    // 4. Admin Context
-    const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    // 4. Admin Context (dark system color scheme)
+    const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
     const adminPage = await adminCtx.newPage();
     adminPage.on('pageerror', (err) => consoleErrors.push(err.message));
 
@@ -250,6 +278,15 @@ describe('Student Hub — Playwright End-to-End Browser Suite', () => {
     await adminPage.waitForURL('**/app/admin');
     await adminPage.getByText('Campus Administration').waitFor({ state: 'visible' });
     await adminPage.getByText('Completed Transactions').waitFor({ state: 'visible' });
+
+    // Verify Analytics tab has NO Daily Active Users graph and supports theme toggle
+    await adminPage.getByRole('button', { name: 'Analytics' }).click();
+    await adminPage.getByText('Student Registrations').waitFor({ state: 'visible' });
+    const hasDau = await adminPage.getByText('Daily Active Users').count();
+    assert.equal(hasDau, 0);
+    await adminPage.getByTestId('theme-toggle-btn').click();
+    assert.equal(await adminPage.evaluate(() => document.documentElement.getAttribute('data-theme')), 'light');
+
     await adminPage.getByRole('button', { name: 'Users' }).click();
     await adminPage.getByText('Seller E2E').waitFor({ state: 'visible' });
 

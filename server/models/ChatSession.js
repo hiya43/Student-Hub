@@ -13,6 +13,10 @@ const ChatSessionSchema = new mongoose.Schema(
       default: 'New Chat',
       trim: true,
     },
+    legacyMigrated: {
+      type: Boolean,
+      default: false,
+    },
     messages: [
       {
         role: {

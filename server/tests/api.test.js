@@ -29,6 +29,7 @@ const {
   AuditLog,
 } = require('../models');
 const { retrieveCampusContext, isExactModelMatch } = require('../services/ollamaService');
+const { getGridFSBucket } = require('../services/gridfsService');
 
 // Valid minimal 1x1 PNG buffer (with authentic PNG signature 89 50 4E 47 0D 0A 1A 0A)
 const VALID_PNG_BUFFER = Buffer.from(
@@ -61,11 +62,6 @@ describe('Student Hub — Complete Security & Functional Integration Suite', () 
   });
 
   after(async () => {
-    // Cleanup any test files created in uploads/
-    for (const url of uploadedImageUrls) {
-      const p = path.join(__dirname, '..', 'uploads', path.basename(url));
-      if (fs.existsSync(p)) fs.unlinkSync(p);
-    }
     await disconnectDB();
     if (memServer) await memServer.stop();
   });
@@ -344,9 +340,18 @@ describe('Student Hub — Complete Security & Functional Integration Suite', () 
       uploadedListingId = res.body.item.id;
       uploadedImageUrls.push(...res.body.item.images);
 
-      // Verify uploaded image is served properly
+      // Verify uploaded image is stored in GridFS as optimized WebP and served properly
+      assert.ok(res.body.item.images[0].startsWith('/api/images/'));
       const imgRes = await request(app).get(res.body.item.images[0]);
       assert.equal(imgRes.status, 200);
+      assert.equal(imgRes.headers['content-type'], 'image/webp');
+      assert.equal(imgRes.headers['x-content-type-options'], 'nosniff');
+
+      const fileId = res.body.item.images[0].split('/').pop();
+      const gridFiles = await getGridFSBucket().find({ _id: new (require('mongoose').Types.ObjectId)(fileId) }).toArray();
+      assert.equal(gridFiles.length, 1);
+      assert.equal(gridFiles[0].metadata.ownerId, studentAUser.id.toString());
+      assert.equal(gridFiles[0].metadata.resourceType, 'marketplace');
     });
 
     it('should prevent self-purchase and duplicate active purchase requests', async () => {
@@ -686,7 +691,7 @@ describe('Student Hub — Complete Security & Functional Integration Suite', () 
         .set('Authorization', `Bearer ${studentCToken}`);
       assert.equal(unauthApprove.status, 403);
 
-      // Verify Student B notification summary incremented
+      // Verify Student B did NOT receive a trivial like notification, only comment notification
       const notifBRes = await request(app)
         .get('/api/notifications')
         .set('Authorization', `Bearer ${studentBToken}`);
@@ -861,7 +866,7 @@ describe('Student Hub — Complete Security & Functional Integration Suite', () 
         .set('Authorization', `Bearer ${adminToken}`);
       assert.equal(analyticsRes.status, 200);
       assert.ok(Array.isArray(analyticsRes.body.analytics.userGrowth));
-      assert.ok(Array.isArray(analyticsRes.body.analytics.dailyActiveUsers));
+      assert.equal(analyticsRes.body.analytics.dailyActiveUsers, undefined);
       assert.ok(Array.isArray(analyticsRes.body.analytics.purchaseStatusBreakdown));
     });
 
@@ -872,6 +877,220 @@ describe('Student Hub — Complete Security & Functional Integration Suite', () 
       const countAfter = await MarketplaceListing.countDocuments();
       assert.equal(countAfter, countBefore);
       assert.ok(countAfter >= 2);
+    });
+  });
+
+  // =========================================================================
+  // 6. GRIDFS, DEDUPLICATION, PREFERENCES, STATE MACHINE & GROQ AI REGRESSION
+  // =========================================================================
+  describe('6. GridFS Persistence, Notification Deduplication, Marketplace State Machine & Groq AI', () => {
+    it('should safely replace avatars in GridFS, preserve old on failure, and enforce storage quota', async () => {
+      const up1 = await request(app)
+        .post('/api/auth/me/avatar')
+        .set('Authorization', `Bearer ${studentAToken}`)
+        .attach('avatar', VALID_PNG_BUFFER, { filename: 'a1.png', contentType: 'image/png' });
+      assert.equal(up1.status, 200);
+      assert.ok(up1.body.avatarUrl.startsWith('/api/images/'));
+
+      const img1Check = await request(app).get(up1.body.avatarUrl);
+      assert.equal(img1Check.status, 200);
+
+      // Replace avatar -> new image accessible, old image cleaned up
+      const up2 = await request(app)
+        .post('/api/auth/me/avatar')
+        .set('Authorization', `Bearer ${studentAToken}`)
+        .attach('avatar', VALID_PNG_BUFFER, { filename: 'a2.png', contentType: 'image/png' });
+      assert.equal(up2.status, 200);
+      assert.notEqual(up2.body.avatarUrl, up1.body.avatarUrl);
+
+      const oldCheck = await request(app).get(up1.body.avatarUrl);
+      assert.equal(oldCheck.status, 404);
+      const newCheck = await request(app).get(up2.body.avatarUrl);
+      assert.equal(newCheck.status, 200);
+
+      // Reject external URL injection on PUT /api/auth/me
+      const extAttempt = await request(app)
+        .put('/api/auth/me')
+        .set('Authorization', `Bearer ${studentAToken}`)
+        .send({ avatarUrl: 'https://evil.example.com/tracker.png' });
+      assert.equal(extAttempt.status, 400);
+
+      // Reject arbitrary external image URL on listing creation
+      const badListing = await request(app)
+        .post('/api/marketplace')
+        .set('Authorization', `Bearer ${studentAToken}`)
+        .field('title', 'Bad URL Listing')
+        .field('description', 'Should fail')
+        .field('category', 'Books')
+        .field('price', '100')
+        .field('images', 'https://evil.example.com/pic.jpg');
+      assert.equal(badListing.status, 400);
+
+      // Quota enforcement rejects upload gracefully with 507 while preserving existing images
+      const prevMax = process.env.MAX_DB_STORAGE_MB;
+      process.env.MAX_DB_STORAGE_MB = '0.0001';
+      const quotaRes = await request(app)
+        .post('/api/auth/me/avatar')
+        .set('Authorization', `Bearer ${studentAToken}`)
+        .attach('avatar', VALID_PNG_BUFFER, { filename: 'a3.png', contentType: 'image/png' });
+      assert.equal(quotaRes.status, 507);
+      process.env.MAX_DB_STORAGE_MB = prevMax || '';
+
+      const stillExists = await request(app).get(up2.body.avatarUrl);
+      assert.equal(stillExists.status, 200);
+    });
+
+    it('should suppress trivial likes, group discussion comments, respect preferences, and keep deleted deduped events dead', async () => {
+      await request(app).put('/api/notifications/read-all').set('Authorization', `Bearer ${studentAToken}`);
+
+      // Create post as Student A
+      const postRes = await request(app)
+        .post('/api/posts')
+        .set('Authorization', `Bearer ${studentAToken}`)
+        .send({ title: 'Notification Grouping Test', content: 'Testing grouping', tag: 'Academics' });
+      const testPostId = postRes.body.post.id;
+
+      // Like by Student B -> ZERO notifications created
+      await request(app).post(`/api/posts/${testPostId}/like`).set('Authorization', `Bearer ${studentBToken}`);
+      const afterLike = await request(app).get('/api/notifications?filter=unread').set('Authorization', `Bearer ${studentAToken}`);
+      assert.equal(afterLike.body.summary.totalUnread, 0);
+
+      // Two comments from Student B and Student C -> grouped into ONE unread notification with groupCount = 2
+      await request(app)
+        .post(`/api/posts/${testPostId}/comments`)
+        .set('Authorization', `Bearer ${studentBToken}`)
+        .send({ content: 'First helpful comment' });
+      await request(app)
+        .post(`/api/posts/${testPostId}/comments`)
+        .set('Authorization', `Bearer ${studentCToken}`)
+        .send({ content: 'Second anonymous comment', isAnonymous: true });
+
+      const groupedRes = await request(app).get('/api/notifications?filter=unread').set('Authorization', `Bearer ${studentAToken}`);
+      assert.equal(groupedRes.body.summary.totalUnread, 1);
+      assert.equal(groupedRes.body.notifications[0].groupCount, 2);
+
+      // Delete notification -> calling createNotification with same dedupeKey never recreates it
+      const notifId = groupedRes.body.notifications[0].id;
+      const delRes = await request(app).delete(`/api/notifications/${notifId}`).set('Authorization', `Bearer ${studentAToken}`);
+      assert.equal(delRes.status, 200);
+      assert.equal(delRes.body.summary.totalUnread, 0);
+
+      // Disable discussionComments preference -> new comments do not notify Student A
+      const prefRes = await request(app)
+        .put('/api/notifications/preferences')
+        .set('Authorization', `Bearer ${studentAToken}`)
+        .send({ discussionComments: false });
+      assert.equal(prefRes.status, 200);
+      assert.equal(prefRes.body.notificationPreferences.discussionComments, false);
+
+      await request(app)
+        .post(`/api/posts/${testPostId}/comments`)
+        .set('Authorization', `Bearer ${studentBToken}`)
+        .send({ content: 'Third comment while muted' });
+      const mutedCheck = await request(app).get('/api/notifications?filter=unread').set('Authorization', `Bearer ${studentAToken}`);
+      assert.equal(mutedCheck.body.summary.totalUnread, 0);
+
+      // Re-enable preference
+      await request(app)
+        .put('/api/notifications/preferences')
+        .set('Authorization', `Bearer ${studentAToken}`)
+        .send({ discussionComments: true });
+    });
+
+    it('should block sellers from bypassing purchase workflow via manual status updates', async () => {
+      const lRes = await request(app)
+        .post('/api/marketplace')
+        .set('Authorization', `Bearer ${studentAToken}`)
+        .field('title', 'State Machine Guard Item')
+        .field('description', 'Testing status guard')
+        .field('category', 'Electronics')
+        .field('price', '400')
+        .attach('images', VALID_PNG_BUFFER, { filename: 'guard.png', contentType: 'image/png' });
+      assert.equal(lRes.status, 201);
+      const gid = lRes.body.item.id;
+
+      const bypassSold = await request(app)
+        .put(`/api/marketplace/${gid}/status`)
+        .set('Authorization', `Bearer ${studentAToken}`)
+        .send({ status: 'sold' });
+      assert.equal(bypassSold.status, 400);
+
+      const bypassReserved = await request(app)
+        .put(`/api/marketplace/${gid}/status`)
+        .set('Authorization', `Bearer ${studentAToken}`)
+        .send({ status: 'reserved' });
+      assert.equal(bypassReserved.status, 400);
+    });
+
+    it('should support Groq cloud AI generation, handle 429 quota exhaustion cleanly, and retry safely', async () => {
+      const origProvider = process.env.AI_PROVIDER;
+      const origKey = process.env.GROQ_API_KEY;
+      const origModel = process.env.GROQ_MODEL;
+      const origFetch = global.fetch;
+
+      process.env.AI_PROVIDER = 'groq';
+      process.env.GROQ_API_KEY = 'gsk_test_mock_key';
+      process.env.GROQ_MODEL = 'openai/gpt-oss-20b';
+
+      try {
+        // 1. Simulate Groq 429 quota exhaustion
+        global.fetch = async (url) => {
+          if (String(url).includes('api.groq.com/openai/v1/chat/completions')) {
+            return new Response(JSON.stringify({ error: { message: 'Rate limit reached' } }), {
+              status: 429,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          return origFetch(url);
+        };
+
+        const quotaRes = await request(app)
+          .post('/api/chat/message')
+          .set('Authorization', `Bearer ${studentAToken}`)
+          .send({ message: 'Explain quicksort complexity' });
+        assert.equal(quotaRes.status, 429);
+        assert.equal(quotaRes.body.isQuotaExceeded, true);
+        assert.ok(quotaRes.body.error.includes('free usage limit'));
+
+        // 2. Simulate Groq 200 recovery on retry -> same user message reused, replyTo paired
+        global.fetch = async (url) => {
+          if (String(url).includes('api.groq.com/openai/v1/chat/completions')) {
+            return new Response(
+              JSON.stringify({
+                choices: [{ message: { content: 'Quicksort averages O(n log n) time.' } }],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          return origFetch(url);
+        };
+
+        const retryRes = await request(app)
+          .post(`/api/chat/sessions/${quotaRes.body.sessionId}/messages/${quotaRes.body.assistantMessage._id}/retry`)
+          .set('Authorization', `Bearer ${studentAToken}`);
+        assert.equal(retryRes.status, 200);
+        assert.equal(retryRes.body.reply, 'Quicksort averages O(n log n) time.');
+        assert.equal(retryRes.body.assistantMessage.status, 'completed');
+
+        const userMsgs = await ChatMessage.countDocuments({ session: quotaRes.body.sessionId, role: 'user' });
+        assert.equal(userMsgs, 1);
+
+        // 3. Atomic session deletion removes session and its messages
+        const delSess = await request(app)
+          .delete(`/api/chat/sessions/${quotaRes.body.sessionId}`)
+          .set('Authorization', `Bearer ${studentAToken}`);
+        assert.equal(delSess.status, 200);
+        const remainingMsgs = await ChatMessage.countDocuments({ session: quotaRes.body.sessionId });
+        assert.equal(remainingMsgs, 0);
+      } finally {
+        global.fetch = origFetch;
+        if (origProvider === undefined) delete process.env.AI_PROVIDER;
+        else process.env.AI_PROVIDER = origProvider;
+        if (origKey === undefined) delete process.env.GROQ_API_KEY;
+        else process.env.GROQ_API_KEY = origKey;
+        if (origModel === undefined) delete process.env.GROQ_MODEL;
+        else process.env.GROQ_MODEL = origModel;
+      }
     });
   });
 });

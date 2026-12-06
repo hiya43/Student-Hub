@@ -11,7 +11,7 @@ export default function Toast({ toasts }) {
         return (
           <div key={toast.id} className={`toast ${type}`} role="status">
             {type === 'success' && <CheckCircle2 size={18} color="var(--success)" />}
-            {type === 'error' && <AlertCircle size={18} color="#FCA5A5" />}
+            {type === 'error' && <AlertCircle size={18} color="var(--danger-text)" />}
             {type === 'info' && <Info size={18} color="var(--accent-secondary)" />}
             <span>{toast.message}</span>
           </div>

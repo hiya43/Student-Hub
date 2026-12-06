@@ -1,13 +1,19 @@
 # API Route Inventory
 
+## `/api/health`
+- `GET /api/health` — Returns HTTP `200` (`status: 'ok'`, `database: 'connected'`, `storage: 'gridfs'`, `aiProvider`) when MongoDB is ready, or HTTP `503` when disconnected.
+
+## `/api/images`
+- `GET /api/images/:fileId` — Streams optimized WebP image from MongoDB GridFS (`images` bucket) with `Content-Type`, `X-Content-Type-Options: nosniff`, `Cache-Control: immutable`, and resource visibility enforcement.
+
 ## `/api/auth`
 - `POST /api/auth/register` — Register student account (never admin)
 - `POST /api/auth/login` — Student/general login
 - `POST /api/auth/admin-login` — Admin-only login
 - `POST /api/auth/logout` — Clear auth cookie
 - `GET /api/auth/me` — Current authenticated user
-- `PUT /api/auth/me` — Update profile fields or password
-- `POST /api/auth/me/avatar` — Upload profile picture (JPEG/PNG/WebP with magic-byte verification)
+- `PUT /api/auth/me` — Update profile fields, notification preferences, or password
+- `POST /api/auth/me/avatar` — Upload profile picture to GridFS (JPEG/PNG/WebP validated, compressed to max 400×400 WebP, safe replacement)
 
 ## `/api/posts`
 - `GET /api/posts` — List discussions (filter by tag, search, sort)
@@ -19,7 +25,7 @@
 - `POST /api/posts/:id/like` — Toggle like
 - `POST /api/posts/:id/bookmark` — Toggle bookmark
 - `POST /api/posts/:id/resolve` — Toggle resolved status (author only)
-- `POST /api/posts/:id/comments` — Add comment or reply
+- `POST /api/posts/:id/comments` — Add comment or reply (grouped notifications)
 - `PUT /api/posts/:id/comments/:commentId` — Edit own comment
 - `DELETE /api/posts/:id/comments/:commentId` — Delete own comment (or admin)
 - `POST /api/posts/:id/comments/:commentId/helpful` — Mark helpful answer (post author only)
@@ -32,10 +38,10 @@
 - `GET /api/marketplace/seller-requests` — Incoming purchase requests
 - `GET /api/marketplace/buyer-requests` — Outgoing purchase requests
 - `GET /api/marketplace/:id` — Listing details
-- `POST /api/marketplace` — Create listing with 1–5 validated images
-- `PUT /api/marketplace/:id` — Update available listing
-- `DELETE /api/marketplace/:id` — Delete available listing (or admin moderated removal)
-- `PUT /api/marketplace/:id/status` — Update listing status
+- `POST /api/marketplace` — Create listing with 1–3 validated WebP GridFS images
+- `PUT /api/marketplace/:id` — Update available listing (safe GridFS image replacement)
+- `DELETE /api/marketplace/:id` — Atomically delete available listing (or admin moderated removal) & clean up GridFS images post-commit
+- `PUT /api/marketplace/:id/status` — Enforce listing state machine (sellers cannot bypass purchase workflow)
 - `POST /api/marketplace/:id/report` — Report listing
 - `POST /api/marketplace/requests` — Submit purchase request
 - `PUT /api/marketplace/requests/:id/approve` — Accept request atomically & create transaction chat
@@ -51,10 +57,13 @@
 - `POST /api/messages/report` — Report specific message
 
 ## `/api/notifications`
-- `GET /api/notifications` — Paginated notifications + aggregate badge summary
-- `GET /api/notifications/summary` — Unread counts (total, marketplace, requests, transactions, pending incoming)
+- `GET /api/notifications` — Paginated notifications (`?filter=all|unread`) + aggregate badge summary
+- `GET /api/notifications/summary` — Unread counts & authoritative `pendingIncomingRequests`
+- `PUT /api/notifications/preferences` — Update `discussionComments`, `marketplaceMessages`, `announcements`
 - `PUT /api/notifications/read-all` — Mark all notifications read with `readAt`
 - `PUT /api/notifications/:id/read` — Mark single notification read with `readAt`
+- `DELETE /api/notifications/read` — Clear all read notifications
+- `DELETE /api/notifications/:id` — Delete individual notification
 
 ## `/api/directory`
 - `GET /api/directory/students` — Search/filter public student & senior profiles
@@ -62,16 +71,17 @@
 - `POST /api/directory/students/:id/report` — Report student profile
 
 ## `/api/chat`
-- `GET /api/chat/status` — Local Ollama server & model health
+- `GET /api/chat/status` — Active AI provider (`groq` or `ollama`) & model health
 - `GET /api/chat/sessions` — List user's AI chat sessions
 - `POST /api/chat/sessions` — Create AI chat session
-- `GET /api/chat/sessions/:id` — Load AI chat session
-- `DELETE /api/chat/sessions/:id` — Delete AI chat session
-- `POST /api/chat/message` — Send prompt to local Ollama with safe public campus retrieval
+- `GET /api/chat/sessions/:id` — Load AI chat session (with interrupted generation recovery)
+- `DELETE /api/chat/sessions/:id` — Atomically delete AI chat session & messages
+- `POST /api/chat/message` — Send prompt to active AI provider with safe public campus retrieval
+- `POST /api/chat/sessions/:sessionId/messages/:messageId/retry` — Retry failed generation without duplicating prompt
 
 ## `/api/admin`
 - `GET /api/admin/stats` — Real MongoDB platform statistics
-- `GET /api/admin/analytics` — Time-series & category aggregations
+- `GET /api/admin/analytics` — Time-series & category aggregations (without `dailyActiveUsers`)
 - `GET /api/admin/analytics/csv` — CSV export of aggregate analytics
 - `GET /api/admin/users` — Search & filter users
 - `PUT /api/admin/users/:id/suspend` — Suspend or restore student account
@@ -81,6 +91,6 @@
 - `POST /api/admin/unmask-author` — Audited reveal of anonymous post author
 - `GET /api/admin/community` — List community posts for moderation
 - `GET /api/admin/marketplace` — List marketplace items with transaction metadata
-- `POST /api/admin/announcements` — Broadcast announcement notification
+- `POST /api/admin/announcements` — Broadcast announcement notification (respecting user preferences)
 - `GET /api/admin/audit-logs` — Persistent administrative audit trail
-- `GET /api/admin/system-health` — MongoDB, Ollama, and Node.js diagnostics
+- `GET /api/admin/system-health` — MongoDB, AI provider, and Node.js diagnostics

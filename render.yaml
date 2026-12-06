@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: student-hub-campus-os
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm run build:prod
+    startCommand: npm run start:prod
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: CLIENT_URL
+        sync: false
+      - key: ALLOWED_EMAIL_DOMAINS
+        value: ""
+      - key: STORAGE_PROVIDER
+        value: gridfs
+      - key: GRIDFS_BUCKET
+        value: images
+      - key: MAX_IMAGE_SIZE_MB
+        value: "5"
+      - key: MAX_MARKETPLACE_IMAGES
+        value: "3"
+      - key: MAX_DB_STORAGE_MB
+        value: "460"
+      - key: AI_PROVIDER
+        value: groq
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+      - key: AI_GENERATION_TIMEOUT_MS
+        value: "45000"

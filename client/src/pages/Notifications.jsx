@@ -10,6 +10,8 @@ import {
   AlertTriangle,
   Megaphone,
   CheckCheck,
+  Trash2,
+  Check,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
@@ -18,18 +20,27 @@ import api from '../api/client';
 
 export default function Notifications() {
   const { showToast } = useAuth();
-  const { markAsRead, markAllAsRead, refreshNotifications } = useNotifications();
+  const {
+    markAsRead,
+    markAllAsRead,
+    deleteNotification,
+    clearReadNotifications,
+    refreshNotifications,
+  } = useNotifications();
   const navigate = useNavigate();
 
   const [notifications, setNotifications] = useState([]);
+  const [filter, setFilter] = useState('all'); // 'all' | 'unread'
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
 
-  const fetchNotifications = async (targetPage = page) => {
+  const fetchNotifications = async (targetPage = page, targetFilter = filter) => {
     setLoading(true);
     try {
-      const { data } = await api.get('/notifications', { params: { page: targetPage, limit: 15 } });
+      const { data } = await api.get('/notifications', {
+        params: { page: targetPage, limit: 15, filter: targetFilter },
+      });
       setNotifications(data.notifications || []);
       setTotalPages(data.pagination?.pages || 1);
     } catch {
@@ -40,16 +51,52 @@ export default function Notifications() {
   };
 
   useEffect(() => {
-    fetchNotifications(page);
-  }, [page]);
+    fetchNotifications(page, filter);
+  }, [page, filter]);
 
   const handleMarkAll = async () => {
     const ok = await markAllAsRead();
     if (ok) {
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true, is_read: true })));
+      if (filter === 'unread') {
+        setNotifications([]);
+      } else {
+        setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true, is_read: true })));
+      }
       showToast('All notifications marked as read.', 'info');
     } else {
       showToast('Failed to mark all as read.', 'error');
+    }
+  };
+
+  const handleClearRead = async () => {
+    const ok = await clearReadNotifications();
+    if (ok) {
+      setNotifications((prev) => prev.filter((n) => !n.isRead && !n.is_read));
+      showToast('Cleared read notifications.', 'info');
+    } else {
+      showToast('Failed to clear read notifications.', 'error');
+    }
+  };
+
+  const handleDeleteOne = async (e, notifId) => {
+    e.stopPropagation();
+    const ok = await deleteNotification(notifId);
+    if (ok) {
+      setNotifications((prev) => prev.filter((n) => (n.id || n._id) !== notifId));
+    } else {
+      showToast('Failed to delete notification.', 'error');
+    }
+  };
+
+  const handleMarkOneRead = async (e, notifId) => {
+    e.stopPropagation();
+    await markAsRead(notifId);
+    if (filter === 'unread') {
+      setNotifications((prev) => prev.filter((n) => (n.id || n._id) !== notifId));
+    } else {
+      setNotifications((prev) =>
+        prev.map((n) => ((n.id || n._id) === notifId ? { ...n, isRead: true, is_read: true } : n))
+      );
     }
   };
 
@@ -70,7 +117,7 @@ export default function Notifications() {
   const renderIcon = (type) => {
     switch (type) {
       case 'like':
-        return <Heart size={18} color="#F472B6" />;
+        return <Heart size={18} color="var(--accent-secondary)" />;
       case 'comment':
       case 'reply':
       case 'message':
@@ -82,15 +129,18 @@ export default function Notifications() {
         return <CheckCircle2 size={18} color="var(--success)" />;
       case 'purchase_rejected':
       case 'purchase_cancelled':
-        return <XCircle size={18} color="#FCA5A5" />;
+        return <XCircle size={18} color="var(--danger-text)" />;
       case 'announcement':
-        return <Megaphone size={18} color="#FBBF24" />;
+        return <Megaphone size={18} color="var(--warning-text)" />;
       case 'moderation':
-        return <AlertTriangle size={18} color="#FCA5A5" />;
+        return <AlertTriangle size={18} color="var(--danger-text)" />;
       default:
         return <Bell size={18} color="var(--accent-secondary)" />;
     }
   };
+
+  const hasUnread = notifications.some((n) => !n.isRead && !n.is_read);
+  const hasRead = notifications.some((n) => Boolean(n.isRead || n.is_read));
 
   return (
     <div style={{ maxWidth: '860px', margin: '0 auto' }}>
@@ -100,12 +150,47 @@ export default function Notifications() {
           <p>Marketplace updates, transaction messages, discussion replies, and campus notices.</p>
         </div>
 
-        {notifications.some((n) => !n.isRead && !n.is_read) && (
-          <button type="button" className="btn btn-secondary" onClick={handleMarkAll}>
-            <CheckCheck size={16} />
-            Mark All as Read
-          </button>
-        )}
+        <div className="flex items-center gap-sm flex-wrap">
+          <div className="tabs-bar" role="tablist" aria-label="Notification filter">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filter === 'all'}
+              className={`tab-btn ${filter === 'all' ? 'active' : ''}`}
+              onClick={() => {
+                setPage(1);
+                setFilter('all');
+              }}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filter === 'unread'}
+              className={`tab-btn ${filter === 'unread' ? 'active' : ''}`}
+              onClick={() => {
+                setPage(1);
+                setFilter('unread');
+              }}
+            >
+              Unread
+            </button>
+          </div>
+
+          {hasUnread && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleMarkAll}>
+              <CheckCheck size={15} />
+              Mark all read
+            </button>
+          )}
+          {hasRead && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={handleClearRead}>
+              <Trash2 size={15} />
+              Clear read
+            </button>
+          )}
+        </div>
       </div>
 
       {loading ? (
@@ -122,8 +207,12 @@ export default function Notifications() {
           <div className="empty-state-icon">
             <Bell size={22} />
           </div>
-          <h3>All caught up</h3>
-          <p>When someone replies to your post or updates a marketplace transaction, you will see it here.</p>
+          <h3>{filter === 'unread' ? 'No unread notifications' : 'All caught up'}</h3>
+          <p>
+            {filter === 'unread'
+              ? 'You have read all your recent notifications.'
+              : 'When someone replies to your post or updates a marketplace transaction, you will see it here.'}
+          </p>
         </div>
       ) : (
         <>
@@ -141,7 +230,7 @@ export default function Notifications() {
                   className="card card-interactive flex items-center gap-md"
                   style={{
                     cursor: 'pointer',
-                    background: isRead ? 'var(--bg-card)' : 'rgba(124, 58, 237, 0.08)',
+                    background: isRead ? 'var(--bg-card)' : 'var(--accent-soft)',
                     borderLeft: isRead ? '1px solid var(--border-color)' : '3px solid var(--accent-primary)',
                   }}
                 >
@@ -167,7 +256,7 @@ export default function Notifications() {
                         {n.title || 'Notification'}
                       </h4>
                       <span className="text-muted" style={{ fontSize: '0.76rem', whiteSpace: 'nowrap' }}>
-                        {timeAgo(n.createdAt || n.created_at)}
+                        {timeAgo(n.lastEventAt || n.createdAt || n.created_at)}
                       </span>
                     </div>
                     <p className="text-muted" style={{ fontSize: '0.86rem', marginTop: '3px' }}>
@@ -175,7 +264,29 @@ export default function Notifications() {
                     </p>
                   </div>
 
-                  {!isRead && <span className="badge badge-error">Unread</span>}
+                  <div className="flex items-center gap-xs" style={{ flexShrink: 0 }}>
+                    {!isRead && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        aria-label="Mark notification as read"
+                        title="Mark as read"
+                        onClick={(e) => handleMarkOneRead(e, notifId)}
+                      >
+                        <Check size={14} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      aria-label="Delete notification"
+                      title="Delete notification"
+                      onClick={(e) => handleDeleteOne(e, notifId)}
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
               );
             })}

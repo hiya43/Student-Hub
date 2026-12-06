@@ -59,6 +59,13 @@ const profileUpdateSchema = z.object({
   skills: z.array(z.string().max(50)).max(20).optional(),
   interests: z.array(z.string().max(50)).max(20).optional(),
   avatarUrl: z.string().max(300).optional(),
+  notificationPreferences: z
+    .object({
+      discussionComments: z.boolean().optional(),
+      marketplaceMessages: z.boolean().optional(),
+      announcements: z.boolean().optional(),
+    })
+    .optional(),
   password: z.string().min(6).max(128).optional(),
 });
 

@@ -63,6 +63,19 @@ const NotificationSchema = new mongoose.Schema(
       type: String,
       default: undefined,
     },
+    groupKey: {
+      type: String,
+      default: undefined,
+    },
+    groupCount: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
+    lastEventAt: {
+      type: Date,
+      default: Date.now,
+    },
     metadata: {
       type: mongoose.Schema.Types.Mixed,
       default: {},
@@ -78,6 +91,10 @@ NotificationSchema.index({ recipient: 1, isRead: 1, type: 1 });
 NotificationSchema.index(
   { dedupeKey: 1 },
   { unique: true, partialFilterExpression: { dedupeKey: { $type: 'string' } } }
+);
+NotificationSchema.index(
+  { recipient: 1, groupKey: 1 },
+  { unique: true, partialFilterExpression: { isRead: false, groupKey: { $type: 'string' } } }
 );
 
 module.exports = mongoose.model('Notification', NotificationSchema);

@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { User, Report } = require('../models');
+const { notifyAdminsOfReport } = require('../services/notificationService');
 
 exports.discoverStudents = async (req, res) => {
   try {
@@ -121,6 +122,12 @@ exports.reportUser = async (req, res) => {
       reason: reason.trim(),
       explanation: (explanation || '').trim(),
       status: 'pending',
+    });
+
+    await notifyAdminsOfReport({
+      report,
+      reporter: req.user,
+      resourceLabel: `student profile @${target.username}`,
     });
 
     return res.status(201).json({

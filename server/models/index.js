@@ -9,6 +9,7 @@ const Report = require('./Report');
 const MarketplaceListing = require('./MarketplaceListing');
 const PurchaseRequest = require('./PurchaseRequest');
 const Notification = require('./Notification');
+const NotificationEvent = require('./NotificationEvent');
 const ChatSession = require('./ChatSession');
 const ChatMessage = require('./ChatMessage');
 const AuditLog = require('./AuditLog');
@@ -25,6 +26,7 @@ module.exports = {
   MarketplaceListing,
   PurchaseRequest,
   Notification,
+  NotificationEvent,
   ChatSession,
   ChatMessage,
   AuditLog,

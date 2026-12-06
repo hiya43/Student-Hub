@@ -1,7 +1,16 @@
-require('dns').setServers(['8.8.8.8', '1.1.1.1']);
 const path = require('path');
+const fs = require('fs');
 const readline = require('readline');
-require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+
+const envPath = path.join(__dirname, '..', '.env');
+if (fs.existsSync(envPath)) {
+  require('dotenv').config({ path: envPath, override: false });
+}
+
+if (process.env.DNS_SERVERS && process.env.DNS_SERVERS.trim()) {
+  const servers = process.env.DNS_SERVERS.split(',').map((s) => s.trim()).filter(Boolean);
+  if (servers.length > 0) require('dns').setServers(servers);
+}
 
 const bcrypt = require('bcryptjs');
 const { ensureEnvConfig } = require('../utils/ensureEnv');

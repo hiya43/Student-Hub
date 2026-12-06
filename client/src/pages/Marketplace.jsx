@@ -534,7 +534,7 @@ export default function Marketplace({ initialTab = 'browse' }) {
                         }}
                       >
                         {img ? (
-                          <img src={img} alt={item.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          <img src={img} alt={item.title} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                         ) : (
                           <Package size={32} color="var(--text-secondary)" />
                         )}
@@ -659,7 +659,7 @@ export default function Marketplace({ initialTab = 'browse' }) {
                           }}
                         >
                           {item.images?.[0] ? (
-                            <img src={item.images[0]} alt={item.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                            <img src={item.images[0]} alt={item.title} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                           ) : (
                             <Package size={22} color="var(--text-secondary)" />
                           )}

@@ -40,10 +40,10 @@ import api from '../api/client';
 
 const CHART_COLORS = ['#7C3AED', '#A78BFA', '#22C55E', '#F59E0B', '#38BDF8', '#F472B6', '#DC2626'];
 const TOOLTIP_STYLE = {
-  backgroundColor: '#161922',
-  border: '1px solid #292D38',
+  backgroundColor: 'var(--bg-card)',
+  border: '1px solid var(--border-color)',
   borderRadius: '10px',
-  color: '#F8FAFC',
+  color: 'var(--text-primary)',
   fontSize: '0.82rem',
 };
 
@@ -307,13 +307,13 @@ export default function AdminDashboard() {
                     {[
                       { label: 'Registered Students', val: stats.total_users },
                       { label: 'Active Users (7d)', val: stats.active_users, accent: 'var(--success)' },
-                      { label: 'Suspended Accounts', val: stats.suspended_users, accent: stats.suspended_users > 0 ? '#FCA5A5' : undefined },
+                      { label: 'Suspended Accounts', val: stats.suspended_users, accent: stats.suspended_users > 0 ? 'var(--danger-text)' : undefined },
                       { label: 'Total Discussions', val: stats.total_posts },
                       { label: 'Total Listings', val: stats.total_marketplace_items },
                       { label: 'Available Listings', val: stats.available_listings, accent: 'var(--success)' },
                       { label: 'Pending Requests', val: stats.pending_purchase_requests, accent: 'var(--accent-secondary)' },
                       { label: 'Completed Transactions', val: stats.completed_transactions, accent: 'var(--success)' },
-                      { label: 'Pending Reports', val: stats.pending_reports, accent: stats.pending_reports > 0 ? '#FCA5A5' : undefined },
+                      { label: 'Pending Reports', val: stats.pending_reports, accent: stats.pending_reports > 0 ? 'var(--danger-text)' : undefined },
                       { label: 'AI Chat Sessions', val: stats.ai_chatbot_usage },
                     ].map((card, i) => (
                       <div key={i} className="stat-card">
@@ -355,29 +355,16 @@ export default function AdminDashboard() {
               {loading && !analytics ? (
                 <div className="skeleton-card" style={{ height: '240px' }} />
               ) : analytics ? (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '18px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '18px' }}>
                   <WindowCard title="Student Registrations">
                     <div style={{ height: '240px' }}>
                       <ResponsiveContainer width="100%" height="100%">
                         <LineChart data={analytics.userGrowth}>
-                          <XAxis dataKey="date" stroke="#9CA3AF" fontSize={11} />
-                          <YAxis stroke="#9CA3AF" fontSize={11} allowDecimals={false} />
+                          <XAxis dataKey="date" stroke="var(--text-secondary)" fontSize={11} />
+                          <YAxis stroke="var(--text-secondary)" fontSize={11} allowDecimals={false} />
                           <Tooltip contentStyle={TOOLTIP_STYLE} />
-                          <Line type="monotone" dataKey="count" name="New Students" stroke="#A78BFA" strokeWidth={2.5} dot={{ r: 3 }} />
+                          <Line type="monotone" dataKey="count" name="New Students" stroke="var(--accent-primary)" strokeWidth={2.5} dot={{ r: 3 }} />
                         </LineChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </WindowCard>
-
-                  <WindowCard title="Daily Active Users">
-                    <div style={{ height: '240px' }}>
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={analytics.dailyActiveUsers}>
-                          <XAxis dataKey="date" stroke="#9CA3AF" fontSize={11} />
-                          <YAxis stroke="#9CA3AF" fontSize={11} allowDecimals={false} />
-                          <Tooltip contentStyle={TOOLTIP_STYLE} />
-                          <Bar dataKey="activeUsers" name="Active Users" fill="#22C55E" radius={[4, 4, 0, 0]} />
-                        </BarChart>
                       </ResponsiveContainer>
                     </div>
                   </WindowCard>
@@ -386,10 +373,10 @@ export default function AdminDashboard() {
                     <div style={{ height: '240px' }}>
                       <ResponsiveContainer width="100%" height="100%">
                         <BarChart data={analytics.marketplaceByCategory}>
-                          <XAxis dataKey="name" stroke="#9CA3AF" fontSize={11} />
-                          <YAxis stroke="#9CA3AF" fontSize={11} allowDecimals={false} />
+                          <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={11} />
+                          <YAxis stroke="var(--text-secondary)" fontSize={11} allowDecimals={false} />
                           <Tooltip contentStyle={TOOLTIP_STYLE} />
-                          <Bar dataKey="value" name="Listings" fill="#7C3AED" radius={[4, 4, 0, 0]} />
+                          <Bar dataKey="value" name="Listings" fill="var(--accent-primary)" radius={[4, 4, 0, 0]} />
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
@@ -399,7 +386,7 @@ export default function AdminDashboard() {
                     <div style={{ height: '240px' }}>
                       <ResponsiveContainer width="100%" height="100%">
                         <PieChart>
-                          <Pie data={analytics.purchaseStatusBreakdown} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={75} stroke="#161922" strokeWidth={2}>
+                          <Pie data={analytics.purchaseStatusBreakdown} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={75} stroke="var(--bg-card)" strokeWidth={2}>
                             {analytics.purchaseStatusBreakdown?.map((_, i) => (
                               <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
                             ))}
@@ -796,16 +783,18 @@ export default function AdminDashboard() {
                   </div>
 
                   <div className="card-elevated">
-                    <h4 className="mb-sm">Ollama Local AI Service</h4>
+                    <h4 className="mb-sm">
+                      AI Inference Service ({(systemHealth.ai?.provider || systemHealth.ollama?.provider || 'ollama').toUpperCase()})
+                    </h4>
                     <p>
                       Connection:{' '}
-                      <span className={`badge ${systemHealth.ollama?.online ? 'badge-success' : 'badge-warning'}`}>
-                        {systemHealth.ollama?.online ? 'Online' : 'Offline'}
+                      <span className={`badge ${(systemHealth.ai?.online ?? systemHealth.ollama?.online) ? 'badge-success' : 'badge-warning'}`}>
+                        {(systemHealth.ai?.online ?? systemHealth.ollama?.online) ? 'Online' : 'Offline'}
                       </span>
                     </p>
                     <p className="text-muted mt-sm" style={{ fontSize: '0.84rem' }}>
-                      Configured Model: <code>{systemHealth.ollama?.activeModel}</code> (
-                      {systemHealth.ollama?.targetModelAvailable ? 'Available' : 'Not Installed'})
+                      Configured Model: <code>{systemHealth.ai?.activeModel || systemHealth.ollama?.activeModel}</code> (
+                      {(systemHealth.ai?.targetModelAvailable ?? systemHealth.ollama?.targetModelAvailable) ? 'Available' : 'Unavailable'})
                     </p>
                   </div>
 
@@ -893,7 +882,7 @@ export default function AdminDashboard() {
           <div className="modal-card" style={{ maxWidth: '460px' }}>
             <div className="modal-header">
               <div className="flex items-center gap-sm">
-                <ShieldAlert size={18} color="#FCA5A5" />
+                <ShieldAlert size={18} color="var(--danger-text)" />
                 <h3>Unmask Anonymous Author</h3>
               </div>
               <button type="button" className="btn btn-ghost btn-icon" onClick={() => setUnmaskModal({ open: false, postId: null, reason: '', authorResult: null })}>

@@ -1,16 +1,49 @@
-import React, { useState } from 'react';
-import { Shield, KeyRound, LogOut } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Shield, KeyRound, LogOut, Bell, SunMoon } from 'lucide-react';
 import WindowCard from '../components/WindowCard';
+import ThemeToggle from '../components/ThemeToggle';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/client';
 
 export default function Settings() {
-  const { user, logout, showToast } = useAuth();
+  const { user, setAuthUser, logout, showToast } = useAuth();
   const [passwordForm, setPasswordForm] = useState({
     newPassword: '',
     confirmPassword: '',
   });
+  const [prefs, setPrefs] = useState({
+    discussionComments: user?.notificationPreferences?.discussionComments !== false,
+    marketplaceMessages: user?.notificationPreferences?.marketplaceMessages !== false,
+    announcements: user?.notificationPreferences?.announcements !== false,
+  });
+  const [savingPrefs, setSavingPrefs] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (user?.notificationPreferences) {
+      setPrefs({
+        discussionComments: user.notificationPreferences.discussionComments !== false,
+        marketplaceMessages: user.notificationPreferences.marketplaceMessages !== false,
+        announcements: user.notificationPreferences.announcements !== false,
+      });
+    }
+  }, [user]);
+
+  const handleTogglePreference = async (key) => {
+    const nextPrefs = { ...prefs, [key]: !prefs[key] };
+    setPrefs(nextPrefs);
+    setSavingPrefs(true);
+    try {
+      const { data } = await api.put('/notifications/preferences', nextPrefs);
+      if (data.user) setAuthUser(data.user);
+      showToast('Notification preferences saved.', 'success');
+    } catch (err) {
+      setPrefs(prefs);
+      showToast(err.response?.data?.error || 'Failed to save notification preferences.', 'error');
+    } finally {
+      setSavingPrefs(false);
+    }
+  };
 
   const handlePasswordChange = async (e) => {
     e.preventDefault();
@@ -40,7 +73,7 @@ export default function Settings() {
       <div className="page-header">
         <div>
           <h1>Account Settings</h1>
-          <p>Manage your credentials and active session.</p>
+          <p>Manage your theme, notification preferences, credentials, and active session.</p>
         </div>
       </div>
 
@@ -60,6 +93,56 @@ export default function Settings() {
               {user?.role?.toUpperCase()}
             </span>
           </div>
+        </div>
+      </WindowCard>
+
+      <WindowCard title="Appearance" icon={<SunMoon size={17} color="var(--accent-secondary)" />}>
+        <div className="flex items-center justify-between flex-wrap gap-md">
+          <div>
+            <h4 style={{ fontSize: '0.94rem', fontWeight: 600 }}>Theme Mode</h4>
+            <p className="text-muted" style={{ fontSize: '0.84rem' }}>
+              Switch cleanly between Dark and Light mode. Your preference is saved in this browser.
+            </p>
+          </div>
+          <ThemeToggle showLabel={true} />
+        </div>
+      </WindowCard>
+
+      <WindowCard title="Notification Preferences" icon={<Bell size={17} color="var(--accent-secondary)" />}>
+        <div className="flex flex-col gap-md">
+          <p className="text-muted" style={{ fontSize: '0.84rem' }}>
+            Choose which optional notifications you want to receive. Essential marketplace transaction and account moderation alerts stay enabled.
+          </p>
+
+          <label className="checkbox-row" style={{ justifyContent: 'space-between', width: '100%' }}>
+            <span>Discussion comments &amp; direct replies</span>
+            <input
+              type="checkbox"
+              checked={prefs.discussionComments}
+              disabled={savingPrefs}
+              onChange={() => handleTogglePreference('discussionComments')}
+            />
+          </label>
+
+          <label className="checkbox-row" style={{ justifyContent: 'space-between', width: '100%' }}>
+            <span>Marketplace transaction messages</span>
+            <input
+              type="checkbox"
+              checked={prefs.marketplaceMessages}
+              disabled={savingPrefs}
+              onChange={() => handleTogglePreference('marketplaceMessages')}
+            />
+          </label>
+
+          <label className="checkbox-row" style={{ justifyContent: 'space-between', width: '100%' }}>
+            <span>Official campus announcements</span>
+            <input
+              type="checkbox"
+              checked={prefs.announcements}
+              disabled={savingPrefs}
+              onChange={() => handleTogglePreference('announcements')}
+            />
+          </label>
         </div>
       </WindowCard>
 
@@ -97,7 +180,7 @@ export default function Settings() {
         </form>
       </WindowCard>
 
-      <div className="card flex items-center justify-between flex-wrap gap-md" style={{ borderColor: 'rgba(220, 38, 38, 0.35)' }}>
+      <div className="card flex items-center justify-between flex-wrap gap-md" style={{ borderColor: 'var(--danger-border)' }}>
         <div>
           <h4 style={{ fontSize: '0.96rem', fontWeight: 600 }}>End Active Session</h4>
           <p className="text-muted" style={{ fontSize: '0.84rem' }}>Sign out of Student Hub on this device.</p>

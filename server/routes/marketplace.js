@@ -5,6 +5,7 @@ const { authenticate, optionalAuth } = require('../middleware/auth');
 const {
   uploadMarketplaceImages,
   validateUploadedImageSignatures,
+  MAX_MARKETPLACE_IMAGES,
 } = require('../middleware/upload');
 
 const router = express.Router();
@@ -20,14 +21,14 @@ router.get('/:id', optionalAuth, marketplaceController.getListingById);
 router.post(
   '/',
   authenticate,
-  uploadMarketplaceImages.array('images', 5),
+  uploadMarketplaceImages.array('images', MAX_MARKETPLACE_IMAGES),
   validateUploadedImageSignatures,
   marketplaceController.createListing
 );
 router.put(
   '/:id',
   authenticate,
-  uploadMarketplaceImages.array('images', 5),
+  uploadMarketplaceImages.array('images', MAX_MARKETPLACE_IMAGES),
   validateUploadedImageSignatures,
   marketplaceController.updateListing
 );

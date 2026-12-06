@@ -1,9 +1,11 @@
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const { User } = require('../models');
 const { signToken, sendAuthCookie, clearAuthCookie } = require('../utils/jwt');
 const { registerSchema, loginSchema, profileUpdateSchema } = require('../validators/authValidator');
 const { logAuditAction } = require('../services/auditService');
 const { cleanupUploadedFiles } = require('../middleware/upload');
+const { uploadBufferToGridFS, deleteGridFsFileById, extractGridFsFileId } = require('../services/gridfsService');
 
 const SALT_ROUNDS = 10;
 
@@ -186,7 +188,24 @@ exports.updateProfile = async (req, res) => {
     if (fields.year !== undefined) user.year = fields.year.trim();
     if (fields.skills !== undefined) user.skills = fields.skills;
     if (fields.interests !== undefined) user.interests = fields.interests;
-    if (fields.avatarUrl !== undefined) user.avatarUrl = fields.avatarUrl;
+    if (fields.avatarUrl !== undefined) {
+      if (fields.avatarUrl === '') {
+        const oldAvatar = user.avatarUrl;
+        user.avatarUrl = '';
+        await user.save();
+        if (oldAvatar) await cleanupUploadedFiles([oldAvatar]);
+        return res.json({ message: 'Profile updated successfully.', user: user.toAuthUser() });
+      }
+      if (fields.avatarUrl !== user.avatarUrl) {
+        return res.status(400).json({ error: 'Use the avatar upload endpoint to update your profile picture.' });
+      }
+    }
+    if (fields.notificationPreferences !== undefined) {
+      user.notificationPreferences = {
+        ...user.notificationPreferences?.toObject?.() || user.notificationPreferences || {},
+        ...fields.notificationPreferences,
+      };
+    }
     if (fields.password !== undefined) {
       user.passwordHash = await bcrypt.hash(fields.password, SALT_ROUNDS);
     }
@@ -204,17 +223,33 @@ exports.updateProfile = async (req, res) => {
 };
 
 exports.uploadAvatar = async (req, res) => {
+  let uploadedFileId = null;
   try {
-    if (!req.file) {
+    if (!req.file || !req.file.buffer) {
       return res.status(400).json({ error: 'Please upload a valid JPEG, PNG, or WebP image.' });
     }
 
     const oldAvatar = req.user.avatarUrl;
-    req.user.avatarUrl = `/uploads/${req.file.filename}`;
+    const filename = `avatar-${req.user._id}-${Date.now()}-${crypto.randomUUID()}.webp`;
+
+    const uploaded = await uploadBufferToGridFS({
+      buffer: req.file.buffer,
+      filename,
+      contentType: req.file.mimetype || 'image/webp',
+      metadata: {
+        ownerId: req.user._id.toString(),
+        resourceType: 'avatar',
+        resourceId: req.user._id.toString(),
+      },
+    });
+    uploadedFileId = uploaded.fileId;
+
+    req.user.avatarUrl = uploaded.url;
     await req.user.save();
 
-    if (oldAvatar && oldAvatar.startsWith('/uploads/')) {
-      cleanupUploadedFiles([oldAvatar]);
+    // Only delete old image AFTER DB update succeeded
+    if (oldAvatar && oldAvatar !== uploaded.url) {
+      await cleanupUploadedFiles([oldAvatar]);
     }
 
     return res.json({
@@ -223,8 +258,13 @@ exports.uploadAvatar = async (req, res) => {
       user: req.user.toAuthUser(),
     });
   } catch (err) {
-    if (req.file) cleanupUploadedFiles([`/uploads/${req.file.filename}`]);
+    if (uploadedFileId) {
+      await deleteGridFsFileById(uploadedFileId);
+    }
+    if (err.code === 'STORAGE_QUOTA_EXCEEDED') {
+      return res.status(507).json({ error: err.message });
+    }
     console.error('[AuthController.uploadAvatar] Error:', err);
-    return res.status(500).json({ error: 'Failed to update profile picture.' });
+    return res.status(err.statusCode || 500).json({ error: err.message || 'Failed to update profile picture.' });
   }
 };

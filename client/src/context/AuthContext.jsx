@@ -14,6 +14,7 @@ export function AuthProvider({ children }) {
     }
   });
   const [loading, setLoading] = useState(true);
+  const [wakingUp, setWakingUp] = useState(false);
   const [toasts, setToasts] = useState([]);
 
   const showToast = (message, type = 'info') => {
@@ -25,27 +26,48 @@ export function AuthProvider({ children }) {
   };
 
   useEffect(() => {
+    let cancelled = false;
+    const wakeNoticeTimer = setTimeout(() => {
+      if (!cancelled) setWakingUp(true);
+    }, 3500);
+
     const verifyUser = async () => {
       const token = localStorage.getItem('sh_token');
       if (!token) {
-        setLoading(false);
+        clearTimeout(wakeNoticeTimer);
+        if (!cancelled) setLoading(false);
         return;
       }
       try {
         const { data } = await api.get('/auth/me');
-        setUser(data.user);
-        localStorage.setItem('sh_user', JSON.stringify(data.user));
+        if (!cancelled) {
+          setUser(data.user);
+          localStorage.setItem('sh_user', JSON.stringify(data.user));
+        }
       } catch (err) {
-        console.error('Session verification failed:', err);
-        localStorage.removeItem('sh_token');
-        localStorage.removeItem('sh_user');
-        setUser(null);
+        const status = err.response?.status;
+        // Only invalidate session on explicit 401/403 authentication errors, not Render cold-start timeouts
+        if (status === 401 || status === 403) {
+          localStorage.removeItem('sh_token');
+          localStorage.removeItem('sh_user');
+          if (!cancelled) setUser(null);
+        } else if (!cancelled) {
+          showToast('Server is waking up or temporarily unreachable. Please refresh in a moment.', 'info');
+        }
       } finally {
-        setLoading(false);
+        clearTimeout(wakeNoticeTimer);
+        if (!cancelled) {
+          setWakingUp(false);
+          setLoading(false);
+        }
       }
     };
 
     verifyUser();
+    return () => {
+      cancelled = true;
+      clearTimeout(wakeNoticeTimer);
+    };
   }, []);
 
   const login = async (email, password) => {
@@ -106,6 +128,7 @@ export function AuthProvider({ children }) {
       value={{
         user,
         loading,
+        wakingUp,
         login,
         adminLogin,
         register,

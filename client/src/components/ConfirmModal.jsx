@@ -19,7 +19,7 @@ export default function ConfirmModal({
       <div className="modal-card" style={{ maxWidth: '440px' }}>
         <div className="modal-header">
           <div className="flex items-center gap-sm">
-            <AlertTriangle size={20} color={variant === 'danger' ? '#FCA5A5' : 'var(--accent-secondary)'} />
+            <AlertTriangle size={20} color={variant === 'danger' ? 'var(--danger-text)' : 'var(--accent-secondary)'} />
             <h3 id="confirm-modal-title">{title}</h3>
           </div>
           <button type="button" className="btn btn-ghost btn-icon" aria-label="Close modal" onClick={onCancel}>

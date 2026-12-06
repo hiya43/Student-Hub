@@ -2,7 +2,7 @@ const express = require('express');
 const authController = require('../controllers/authController');
 const { authenticate } = require('../middleware/auth');
 const { authLimiter } = require('../middleware/rateLimiter');
-const { uploadAvatarImage, validateUploadedImageSignatures } = require('../middleware/upload');
+const { uploadAvatarImage, validateUploadedAvatarSignature } = require('../middleware/upload');
 
 const router = express.Router();
 
@@ -16,7 +16,7 @@ router.post(
   '/me/avatar',
   authenticate,
   uploadAvatarImage.single('avatar'),
-  validateUploadedImageSignatures,
+  validateUploadedAvatarSignature,
   authController.uploadAvatar
 );
 

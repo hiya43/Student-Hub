@@ -86,10 +86,12 @@ export default function TransactionsPane({ initialConversationId = null, onTrans
     fetchActiveMessages(activeConversationId);
 
     const timer = setInterval(() => {
-      fetchActiveMessages(activeConversationId, true);
-      fetchConversations();
-      refreshNotifications({ silent: true });
-    }, 5000);
+      if (document.visibilityState === 'visible') {
+        fetchActiveMessages(activeConversationId, true);
+        fetchConversations();
+        refreshNotifications({ silent: true });
+      }
+    }, 8000);
 
     return () => clearInterval(timer);
   }, [activeConversationId]);
@@ -222,7 +224,7 @@ export default function TransactionsPane({ initialConversationId = null, onTrans
                       border: 'none',
                       borderBottom: '1px solid var(--border-color)',
                       borderLeft: isSelected ? '3px solid var(--accent-primary)' : '3px solid transparent',
-                      background: isSelected ? 'rgba(124, 58, 237, 0.12)' : 'transparent',
+                      background: isSelected ? 'var(--accent-soft)' : 'transparent',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '12px',

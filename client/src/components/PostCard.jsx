@@ -259,7 +259,7 @@ export default function PostCard({ post, onPostUpdated }) {
               title="Delete post"
               aria-label="Delete post"
               onClick={() => setDeleteConfirmOpen(true)}
-              style={{ color: '#FCA5A5' }}
+              style={{ color: 'var(--danger-text)' }}
             >
               <Trash2 size={15} />
             </button>
@@ -368,7 +368,7 @@ export default function PostCard({ post, onPostUpdated }) {
                             className="btn btn-ghost btn-sm"
                             aria-label="Delete reply"
                             onClick={() => handleDeleteComment(cId)}
-                            style={{ padding: '2px 4px', color: '#FCA5A5' }}
+                            style={{ padding: '2px 4px', color: 'var(--danger-text)' }}
                           >
                             <Trash2 size={12} />
                           </button>

@@ -88,6 +88,11 @@ const UserSchema = new mongoose.Schema(
       type: Date,
       default: Date.now,
     },
+    notificationPreferences: {
+      discussionComments: { type: Boolean, default: true },
+      marketplaceMessages: { type: Boolean, default: true },
+      announcements: { type: Boolean, default: true },
+    },
   },
   {
     timestamps: true,
@@ -129,6 +134,11 @@ UserSchema.methods.toAuthUser = function () {
     skills: this.skills,
     interests: this.interests,
     suspended: this.suspended,
+    notificationPreferences: {
+      discussionComments: this.notificationPreferences?.discussionComments !== false,
+      marketplaceMessages: this.notificationPreferences?.marketplaceMessages !== false,
+      announcements: this.notificationPreferences?.announcements !== false,
+    },
     createdAt: this.createdAt,
   };
 };

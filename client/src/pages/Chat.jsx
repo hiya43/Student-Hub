@@ -102,11 +102,12 @@ export default function Chat() {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [ollamaStatus, setOllamaStatus] = useState({
+  const [aiStatus, setAiStatus] = useState({
+    provider: 'groq',
     status: 'ready',
     online: true,
     targetModelAvailable: true,
-    activeModel: 'qwen2.5:3b',
+    activeModel: '',
   });
 
   const messagesEndRef = useRef(null);
@@ -116,12 +117,17 @@ export default function Chat() {
     activeSessionRef.current = currentSessionId;
   }, [currentSessionId]);
 
-  const fetchOllamaStatus = async () => {
+  const fetchAiStatus = async () => {
     try {
       const { data } = await api.get('/chat/status');
-      setOllamaStatus(data);
+      setAiStatus(data);
     } catch {
-      setOllamaStatus({ status: 'offline', online: false, targetModelAvailable: false, activeModel: 'qwen2.5:3b' });
+      setAiStatus((prev) => ({
+        ...prev,
+        status: 'offline',
+        online: false,
+        targetModelAvailable: false,
+      }));
     }
   };
 
@@ -132,7 +138,7 @@ export default function Chat() {
         role: 'assistant',
         status: 'completed',
         content:
-          'Hello! I am your Student Hub Local AI Assistant (powered by Ollama). Ask me about engineering concepts, programming, study strategies, internship prep, or public campus discussions and marketplace listings.',
+          'Hello! I am your Student Hub AI Campus Assistant. Ask me about engineering concepts, programming, study strategies, internship prep, or public campus discussions and marketplace listings.',
       },
     ]);
   };
@@ -187,7 +193,7 @@ export default function Chat() {
   };
 
   useEffect(() => {
-    fetchOllamaStatus();
+    fetchAiStatus();
     fetchSessions();
   }, []);
 
@@ -201,9 +207,10 @@ export default function Chat() {
     if (!query || loading) return;
 
     const targetSessionId = currentSessionId;
-    const clientRequestId = typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const clientRequestId =
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
     const tempUserId = `temp-user-${clientRequestId}`;
     setMessages((prev) => [
@@ -232,7 +239,6 @@ export default function Chat() {
         fetchSessions();
       }
 
-      // Only update UI if user hasn't switched to a different session while generating
       if (activeSessionRef.current === (targetSessionId || data.sessionId)) {
         setMessages((prev) => {
           const withoutTemp = prev.filter((m) => m._id !== tempUserId);
@@ -251,7 +257,7 @@ export default function Chat() {
       }
     } catch (err) {
       const errData = err.response?.data || {};
-      const errMsg = errData.error || 'Local AI request failed. Please retry.';
+      const errMsg = errData.error || 'AI request failed. Please retry.';
 
       if (!targetSessionId && errData.sessionId) {
         if (activeSessionRef.current === null) {
@@ -277,7 +283,7 @@ export default function Chat() {
           ];
         });
       }
-      fetchOllamaStatus();
+      fetchAiStatus();
     } finally {
       setLoading(false);
     }
@@ -295,11 +301,9 @@ export default function Chat() {
         { timeout: 120000 }
       );
       if (activeSessionRef.current === targetSessionId) {
-        setMessages((prev) =>
-          prev.map((m) => (m._id === failedMessageId ? data.assistantMessage : m))
-        );
+        setMessages((prev) => prev.map((m) => (m._id === failedMessageId ? data.assistantMessage : m)));
       }
-      fetchOllamaStatus();
+      fetchAiStatus();
     } catch (err) {
       const errData = err.response?.data || {};
       if (activeSessionRef.current === targetSessionId) {
@@ -311,39 +315,45 @@ export default function Chat() {
           )
         );
       }
-      fetchOllamaStatus();
+      fetchAiStatus();
     } finally {
       setLoading(false);
     }
   };
+
+  const providerLabel = aiStatus.provider === 'groq' ? 'Groq Cloud' : 'Local Ollama';
 
   return (
     <div className="flex flex-col gap-md">
       <div className="page-header" style={{ marginBottom: '8px' }}>
         <div>
           <h1>Campus AI Assistant</h1>
-          <p>Local Ollama assistant with safe public campus discussion and marketplace retrieval.</p>
+          <p>
+            Powered by {providerLabel} with safe public campus discussion and marketplace retrieval.
+          </p>
         </div>
         <div className="flex items-center gap-sm">
-          <span className={`badge ${ollamaStatus.online && ollamaStatus.targetModelAvailable ? 'badge-success' : 'badge-warning'}`}>
+          <span className={`badge ${aiStatus.online && aiStatus.targetModelAvailable ? 'badge-success' : 'badge-warning'}`}>
             <Sparkles size={13} />
-            {ollamaStatus.online && ollamaStatus.targetModelAvailable
-              ? `Ready: ${ollamaStatus.activeModel}`
-              : !ollamaStatus.online
-              ? 'Ollama Offline'
-              : `Missing Model: ${ollamaStatus.activeModel}`}
+            {aiStatus.online && aiStatus.targetModelAvailable
+              ? `${providerLabel}: ${aiStatus.activeModel}`
+              : !aiStatus.online
+              ? `${providerLabel} Unavailable`
+              : `Model Unavailable: ${aiStatus.activeModel}`}
           </span>
         </div>
       </div>
 
-      {(!ollamaStatus.online || !ollamaStatus.targetModelAvailable) && (
+      {(!aiStatus.online || !aiStatus.targetModelAvailable) && (
         <div className="alert alert-warning" role="status">
           <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: '1px' }} />
           <div>
-            <strong>Ollama Service Notice:</strong>{' '}
-            {!ollamaStatus.online
-              ? `Local Ollama server is offline. Start it with "ollama serve" and ensure "${ollamaStatus.activeModel}" is installed. All other Student Hub features remain fully functional.`
-              : `Ollama is online, but configured model "${ollamaStatus.activeModel}" is not installed. Run: ollama pull ${ollamaStatus.activeModel}`}
+            <strong>AI Service Notice:</strong>{' '}
+            {aiStatus.provider === 'groq'
+              ? aiStatus.error || 'Groq AI inference is currently unavailable. All other Student Hub features remain fully functional.'
+              : !aiStatus.online
+              ? `Local Ollama server is offline. Start it with "ollama serve" and ensure "${aiStatus.activeModel}" is installed. All other Student Hub features remain fully functional.`
+              : `Ollama is online, but configured model "${aiStatus.activeModel}" is not installed. Run: ollama pull ${aiStatus.activeModel}`}
           </div>
         </div>
       )}
@@ -373,8 +383,8 @@ export default function Chat() {
                     style={{
                       padding: '9px 12px',
                       borderRadius: '8px',
-                      border: isSelected ? '1px solid rgba(167, 139, 250, 0.4)' : '1px solid transparent',
-                      background: isSelected ? 'rgba(124, 58, 237, 0.16)' : 'transparent',
+                      border: isSelected ? '1px solid var(--accent-soft-border)' : '1px solid transparent',
+                      background: isSelected ? 'var(--accent-soft)' : 'transparent',
                       marginBottom: '4px',
                       cursor: 'pointer',
                       display: 'flex',
@@ -419,7 +429,7 @@ export default function Chat() {
                 >
                   <div
                     className={`chat-bubble ${isUser ? 'user' : 'other'}`}
-                    style={isFailed ? { borderColor: 'rgba(239, 68, 68, 0.45)', background: 'rgba(239, 68, 68, 0.08)' } : undefined}
+                    style={isFailed ? { borderColor: 'var(--danger-border)', background: 'var(--danger-bg)' } : undefined}
                   >
                     <div
                       className="flex items-center gap-xs font-mono"
@@ -431,12 +441,12 @@ export default function Chat() {
                       }}
                     >
                       {isUser ? <User size={12} /> : <Bot size={12} />}
-                      <span>{isUser ? 'You' : `Assistant (${ollamaStatus.activeModel})`}</span>
+                      <span>{isUser ? 'You' : `Assistant${aiStatus.activeModel ? ` (${aiStatus.activeModel})` : ''}`}</span>
                     </div>
 
                     {isFailed ? (
                       <div className="flex flex-col gap-sm">
-                        <p style={{ color: '#FCA5A5', fontSize: '0.88rem' }}>
+                        <p style={{ color: 'var(--danger-text)', fontSize: '0.88rem' }}>
                           {m.error || 'Generation failed.'}
                         </p>
                         {currentSessionId && m._id && !String(m._id).startsWith('failed-') && (
@@ -488,7 +498,7 @@ export default function Chat() {
               <div className="chat-bubble other" style={{ maxWidth: '75%' }}>
                 <div className="flex items-center gap-sm text-muted" style={{ fontSize: '0.86rem' }}>
                   <div className="spinner" style={{ width: '16px', height: '16px' }} />
-                  <span>Generating response via local Ollama ({ollamaStatus.activeModel})…</span>
+                  <span>Generating response via {providerLabel}…</span>
                 </div>
               </div>
             )}

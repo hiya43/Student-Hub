@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import api from '../api/client';
 import { useAuth } from './AuthContext';
 
@@ -11,6 +11,13 @@ const EMPTY_SUMMARY = {
 };
 
 const NotificationContext = createContext(null);
+const NOTIF_SYNC_KEY = 'sh_notif_sync';
+
+function broadcastSync() {
+  try {
+    localStorage.setItem(NOTIF_SYNC_KEY, String(Date.now()));
+  } catch {}
+}
 
 export function NotificationProvider({ children }) {
   const { user } = useAuth();
@@ -19,6 +26,13 @@ export function NotificationProvider({ children }) {
   const [loading, setLoading] = useState(false);
 
   const userId = user?.id || user?._id || null;
+  const inFlightRef = useRef(false);
+  const abortRef = useRef(null);
+  const activeUserRef = useRef(userId);
+
+  useEffect(() => {
+    activeUserRef.current = userId;
+  }, [userId]);
 
   const refreshNotifications = useCallback(async ({ silent = true } = {}) => {
     if (!userId) {
@@ -26,24 +40,45 @@ export function NotificationProvider({ children }) {
       setSummary(EMPTY_SUMMARY);
       return;
     }
+
+    if (silent && inFlightRef.current) return;
+
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    inFlightRef.current = true;
     if (!silent) setLoading(true);
+
     try {
-      const { data } = await api.get('/notifications', { params: { page: 1, limit: 15 } });
+      const { data } = await api.get('/notifications', {
+        params: { page: 1, limit: 15 },
+        signal: controller.signal,
+      });
+      if (activeUserRef.current !== userId) return;
       setNotifications(data.notifications || []);
       if (data.summary) {
         setSummary(data.summary);
       } else {
-        const unread = data.unreadCount ?? data.unread_count ?? 0;
+        const unread = Math.max(0, data.unreadCount ?? data.unread_count ?? 0);
         setSummary({ ...EMPTY_SUMMARY, totalUnread: unread });
       }
     } catch {
-      // Keep existing state on transient network error
+      // Ignore aborted or transient errors
     } finally {
-      if (!silent) setLoading(false);
+      inFlightRef.current = false;
+      if (!silent && activeUserRef.current === userId) setLoading(false);
     }
   }, [userId]);
 
   useEffect(() => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    inFlightRef.current = false;
+
     if (!userId) {
       setNotifications([]);
       setSummary(EMPTY_SUMMARY);
@@ -53,23 +88,31 @@ export function NotificationProvider({ children }) {
     refreshNotifications({ silent: false });
 
     const pollInterval = setInterval(() => {
-      refreshNotifications({ silent: true });
-    }, 12000);
+      if (document.visibilityState === 'visible') {
+        refreshNotifications({ silent: true });
+      }
+    }, 25000);
 
-    const handleFocus = () => refreshNotifications({ silent: true });
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         refreshNotifications({ silent: true });
       }
     };
 
-    window.addEventListener('focus', handleFocus);
+    const handleStorage = (e) => {
+      if (e.key === NOTIF_SYNC_KEY && document.visibilityState === 'visible') {
+        refreshNotifications({ silent: true });
+      }
+    };
+
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('storage', handleStorage);
 
     return () => {
       clearInterval(pollInterval);
-      window.removeEventListener('focus', handleFocus);
+      if (abortRef.current) abortRef.current.abort();
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('storage', handleStorage);
     };
   }, [userId, refreshNotifications]);
 
@@ -89,9 +132,8 @@ export function NotificationProvider({ children }) {
       } else {
         await refreshNotifications({ silent: true });
       }
-    } catch {
-      // ignore
-    }
+      broadcastSync();
+    } catch {}
   };
 
   const markAllAsRead = async () => {
@@ -112,6 +154,32 @@ export function NotificationProvider({ children }) {
           transactionsUnread: 0,
         }));
       }
+      broadcastSync();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const deleteNotification = async (notificationId) => {
+    if (!notificationId) return false;
+    try {
+      const { data } = await api.delete(`/notifications/${notificationId}`);
+      setNotifications((prev) => prev.filter((n) => (n.id || n._id) !== notificationId));
+      if (data.summary) setSummary(data.summary);
+      broadcastSync();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const clearReadNotifications = async () => {
+    try {
+      const { data } = await api.delete('/notifications/read');
+      setNotifications((prev) => prev.filter((n) => !n.isRead && !n.is_read));
+      if (data.summary) setSummary(data.summary);
+      broadcastSync();
       return true;
     } catch {
       return false;
@@ -127,6 +195,8 @@ export function NotificationProvider({ children }) {
         refreshNotifications,
         markAsRead,
         markAllAsRead,
+        deleteNotification,
+        clearReadNotifications,
       }}
     >
       {children}

@@ -19,6 +19,12 @@ const ChatMessageSchema = new mongoose.Schema(
       enum: ['user', 'assistant', 'system'],
       required: true,
     },
+    replyTo: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'ChatMessage',
+      default: null,
+      index: true,
+    },
     content: {
       type: String,
       default: '',

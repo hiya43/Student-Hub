@@ -1,53 +1,36 @@
 # Test Report — Student Hub (Campus OS)
 
-## Summary of Executed Checks
-
-| Check | Command | Scope | Result |
-|---|---|---|---|
-| Backend Syntax & Lint | `npm --prefix server run lint` | All `.js` files in `server/` via `node --check` | **Passed** |
-| Frontend Build & Lint | `npm --prefix client run lint` (`vite build`) | All React/Vite modules (`2255` modules transformed) | **Passed** |
-| Backend Security & Integration Suite | `npm test` (`server/tests/api.test.js`) | 32 tests across 6 suites using isolated `MongoMemoryReplSet` | **Passed (32/32)** |
-| Browser End-to-End Suite | `npm run test:e2e` (`tests/e2e.test.mjs`) | Playwright Chromium on Desktop (`1280x800`) and Mobile (`390x844`) | **Passed (1/1)** |
-| Live Local Ollama Verification | Direct check against `http://127.0.0.1:11434` (`qwen2.5:3b`) | `/api/tags` exact model check + `/api/chat` live generation | **Passed (10.2s)** |
-| Live MongoDB Atlas Check | `connectDB()` using `server/.env` | Read-only Atlas connectivity check | **Blocked by environment** (TLS alert 80 / network access) |
+**Date:** 2026-12-03  
+**Test Honesty Policy:** Every check below is classified strictly from observed execution in this session (`PASSED`, `FAILED`, `NOT RUN`, or `BLOCKED`). In-memory replica-set tests are not classified as live MongoDB Atlas persistence, and mocked Groq tests are not classified as live Groq Cloud inference.
 
 ---
 
-## Backend Integration Suite Breakdown (`npm test`)
+## 1. Executed Checks Summary
 
-1. **Authentication & Security Controls (7/7 passed)**
-   - Student registration with privilege escalation (`role: 'admin'`) forced to `student`.
-   - Institutional email domain restriction enforcement (`ALLOWED_EMAIL_DOMAINS`).
-   - Invalid credentials rejection (`401`), valid login (`200`), admin-only route rejection for students (`403`).
-   - Admin login & account suspension enforcement (`403 isSuspended: true`).
-2. **Community Discussions & Anonymity (4/4 passed)**
-   - Named and anonymous posts, strict backend author masking (`_id: null`, `Anonymous Student`), comments, replies, likes, bookmarks, helpful answers, reporting, and audited admin unmasking.
-3. **Marketplace Uploads, Listings & Purchase Integrity (5/5 passed)**
-   - Magic-byte image signature validation (spoofed PNG rejected `400`).
-   - Authentic PNG upload & listing creation.
-   - Self-purchase & duplicate active request prevention.
-   - Concurrent approval race protection (`[200, 409]`) and competing request rejection.
-   - Reservation release on cancellation and subsequent approval.
-4. **Marketplace-Only Direct Messaging (6/6 passed)**
-   - Legacy `/api/connect/users` returns `404`; arbitrary DMs blocked.
-   - System transaction message created upon approval.
-   - Third-party read/send blocked (`403`).
-   - System message spoofing blocked and block/unblock enforced.
-   - Separate conversations per purchase.
-   - Read-only enforcement after completion + `toSafeObject()` privacy verification.
-5. **Directory, Library Removal, Notifications, Ollama AI & Persistence (10/10 passed)**
-   - Directory senior discovery without DMs.
-   - `/api/library` returns `404`.
-   - Duplicate registration (`409`), unauthenticated `/api/auth/me` (`401`), profile self-promotion blocked.
-   - Reserved listing edit/delete blocked (`400`), unauthorised approval (`403`), notification badge sync & isolation, admin moderation of active listing.
-   - Notification ownership & pagination.
-   - AI privacy filtering, session ownership (`404`), exact model matching (`isExactModelMatch`).
-   - Ollama offline handling (`503`), user prompt persistence, and retry without user message duplication.
-   - `/api/health` DB readiness (`200`) and aggregation analytics (`200`).
-   - Mongoose disconnect/reconnect persistence.
+| Check | Command / Scope | Classification | Observed Result |
+|---|---|---|---|
+| Backend Syntax & Lint | `npm --prefix server run lint` | **PASSED** | All `.js` files in `server/` passed `node --check`. |
+| Frontend Production Build & Lint | `npm --prefix client run lint` (`vite build`) | **PASSED** | `2258` modules transformed, code-split chunks generated in `client/dist/` in `9.03s`. |
+| Backend Security & Integration Suite | `npm --prefix server test` (`server/tests/api.test.js`) | **PASSED (36/36)** | 36 tests across 6 sub-suites passed using isolated `MongoMemoryReplSet` (`0` failed, `0` skipped). |
+| Playwright End-to-End Browser Suite | `npm run test:e2e` (`tests/e2e.test.mjs`) | **PASSED (1/1)** | Desktop (`1280x800`) + Mobile (`390x844`) full workflow, Light/Dark theme persistence, GridFS image rendering, Admin Analytics without Daily Active Users, `0` console/page errors. |
+| Production-Mode Express Smoke Test | `NODE_ENV=production` serving `client/dist` | **PASSED** | `/api/health` returned `503` when DB disconnected; `/app/marketplace` returned `200 text/html` (`index.html`); `/api/unknown-route` returned `404 application/json`. |
+| MongoDB Atlas DNS SRV Check | Default system DNS for `cluster0.xwnh5xx.mongodb.net` | **PASSED** | Resolved 3 SRV records without hardcoded DNS overrides. |
+| Live MongoDB Atlas Connection | `connectDB()` with `server/.env` | **BLOCKED** | Atlas shards returned `SSL alert number 80` (`tlsv1 alert internal error`) due to Atlas Network Access IP Allowlist / cluster state. |
+| Live Local Ollama Check | `http://localhost:11434/api/tags` | **NOT RUN / OFFLINE** | Local Ollama daemon was not running during this session (`fetch failed`). |
+| Live Groq Cloud Inference | `https://api.groq.com/openai/v1/chat/completions` | **BLOCKED** | Requires user `GROQ_API_KEY` (mocked `429` & `200` tests passed in `api.test.js`). |
+| Live Render Free Deployment & Production Smoke Tests | Public `.onrender.com` HTTPS URL | **BLOCKED** | Requires user GitHub push approval, Render account authorization, Atlas IP allowlist update, and `GROQ_API_KEY`. |
 
-## Playwright End-to-End Browser Suite (`tests/e2e.test.mjs`)
-- Verified `#0B0D12` dark mode body background.
-- Verified simplified sidebar navigation (`Home`, `Directory`, `Marketplace`, `AI Assistant`, `Saved Posts`, `Notifications`, `Profile`, `Settings`) and absence of `Library`.
-- Verified Home (`/app/home`) renders **Campus Feed** directly.
-- Verified Desktop (`1280x800`) Seller + Mobile (`390x844`) Buyer + Desktop Admin workflows: listing creation with PNG upload, purchase request, red Marketplace pending-request badge (`1`) and Notification Bell badge (`1`), approval, transaction chat, completion/read-only lock, and Admin Portal user inspection with `0` console/page errors.
+---
+
+## 2. Backend Integration Suite Breakdown (36/36 Passed)
+
+1. **Authentication & Security Controls (7/7 PASSED)**
+2. **Community Discussions & Anonymous Identity Protection (4/4 PASSED)**
+3. **Marketplace Image Uploads (GridFS WebP), Listings & Purchase Approval Workflow (5/5 PASSED)**
+4. **Marketplace-Only Messaging Restrictions & Authorization (6/6 PASSED)**
+5. **Directory, Library Removal, Notifications, Ollama Offline Handling, Analytics (without `dailyActiveUsers`) & Reconnect Persistence (10/10 PASSED)**
+6. **New Upgrade Regression Suite (4/4 PASSED)**:
+   - GridFS avatar safe replacement, old-image cleanup, external URL rejection (`400`), and `MAX_DB_STORAGE_MB` quota guard (`507`).
+   - Trivial `like` notification suppression, comment grouping (`groupCount: 2`), durable `NotificationEvent` deduplication after deletion, and `PUT /api/notifications/preferences`.
+   - Marketplace state-machine bypass guard (`PUT /api/marketplace/:id/status` with `sold`/`reserved` rejected `400`).
+   - Groq `429` quota exhaustion handling (`429`), safe `retry` without duplicating user prompt, `replyTo` pairing, and atomic session deletion.

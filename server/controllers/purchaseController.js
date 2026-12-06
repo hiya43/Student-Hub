@@ -82,10 +82,13 @@ exports.createRequest = async (req, res) => {
       type: 'purchase_request',
       title: 'New Purchase Request',
       message: `${req.user.name} requested to buy "${listing.title}" (₹${listing.price}).`,
+      groupedTitle: (count) => `${count} Pending Purchase Requests`,
+      groupedMessage: (count) => `You have ${count} pending purchase requests for "${listing.title}".`,
       link: '/app/marketplace?tab=requests&section=incoming',
       relatedResourceId: request._id,
       relatedResourceType: 'purchase_request',
       dedupeKey: `pr:${request._id}:pending`,
+      groupKey: `listing_requests:${listing._id}`,
       metadata: { requestId: request._id, listingId: listing._id },
       throwOnError: true,
     });
@@ -490,10 +493,16 @@ exports.completeRequest = async (req, res) => {
     await request.save();
 
     if (request.listing) {
-      await MarketplaceListing.findOneAndUpdate(
-        { _id: request.listing._id, status: 'reserved' },
-        { $set: { status: 'sold' } }
+      const soldListing = await MarketplaceListing.findOneAndUpdate(
+        { _id: request.listing._id, status: 'reserved', buyerApproved: request.buyer },
+        { $set: { status: 'sold' } },
+        { new: true }
       );
+      if (!soldListing) {
+        return res.status(409).json({
+          error: 'Listing state is inconsistent or no longer reserved for this buyer.',
+        });
+      }
     }
 
     const conv = await Conversation.findOne({ purchaseRequest: request._id });

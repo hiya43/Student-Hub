@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import WindowCard from '../components/WindowCard';
+import ThemeToggle from '../components/ThemeToggle';
 
 export default function AuthPage() {
   const { login, adminLogin, register, user } = useAuth();
@@ -73,7 +74,10 @@ export default function AuthPage() {
   };
 
   return (
-    <div className="auth-page">
+    <div className="auth-page" style={{ position: 'relative' }}>
+      <div style={{ position: 'absolute', top: '18px', right: '20px' }}>
+        <ThemeToggle />
+      </div>
       <div className="auth-wrapper">
         <section className="auth-hero">
           <div className="flex items-center gap-sm">
@@ -89,7 +93,7 @@ export default function AuthPage() {
           </h1>
 
           <p>
-            Ask academic questions, trade campus essentials safely, discover peers and seniors, and get instant help from your local AI assistant.
+            Ask academic questions, trade campus essentials safely, discover peers and seniors, and get instant help from the Campus AI assistant.
           </p>
 
           <div className="auth-features">
@@ -107,7 +111,7 @@ export default function AuthPage() {
             </div>
             <div className="auth-feature-item">
               <Sparkles size={17} color="var(--accent-secondary)" />
-              <span>Local Ollama AI Assistant</span>
+              <span>Campus AI Assistant</span>
             </div>
           </div>
         </section>

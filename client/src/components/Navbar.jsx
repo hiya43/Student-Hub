@@ -21,6 +21,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
 import { getInitial, timeAgo, formatBadgeCount } from '../utils/helpers';
+import ThemeToggle from './ThemeToggle';
 
 export default function Navbar() {
   const { user, logout } = useAuth();
@@ -179,6 +180,9 @@ export default function Navbar() {
           </div>
 
           <div className="nav-right">
+            {/* Global Theme Switch */}
+            <ThemeToggle />
+
             {/* Notification Bell */}
             <div className="dropdown-wrapper" ref={bellRef}>
               <button
@@ -241,7 +245,7 @@ export default function Navbar() {
                             style={{
                               padding: '12px 16px',
                               borderBottom: '1px solid var(--border-color)',
-                              background: isRead ? 'transparent' : 'rgba(124, 58, 237, 0.08)',
+                              background: isRead ? 'transparent' : 'var(--accent-soft)',
                               borderLeft: isRead ? '3px solid transparent' : '3px solid var(--accent-primary)',
                               display: 'flex',
                               gap: '10px',

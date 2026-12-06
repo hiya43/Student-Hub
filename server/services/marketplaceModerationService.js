@@ -3,12 +3,9 @@ const { createNotification } = require('./notificationService');
 const { logAuditAction } = require('./auditService');
 
 /**
- * Consistently removes a marketplace listing via admin moderation:
- * 1. Marks the listing as deleted & removed
- * 2. Rejects pending purchase requests and notifies waiting buyers
- * 3. Cancels any active approved purchase request, locks its conversation as read-only,
- *    inserts an immutable system notice, and notifies both buyer and seller
- * 4. Records an administrative audit log entry
+ * Consistently removes a marketplace listing via admin moderation.
+ * Designed to run inside a MongoDB transaction; returns { listing, imagesToCleanup }
+ * so GridFS cleanup occurs safely after transaction commit.
  */
 async function moderateRemoveListing({ listingId, moderator, reason = 'Removed by campus moderation', req = null }) {
   const listing = await MarketplaceListing.findById(listingId);
@@ -16,6 +13,7 @@ async function moderateRemoveListing({ listingId, moderator, reason = 'Removed b
 
   const cleanReason = (reason || 'Removed by campus moderation').trim();
   const wasAlreadyDeleted = Boolean(listing.isDeleted);
+  const imagesToCleanup = [...(listing.images || [])];
 
   listing.isDeleted = true;
   listing.status = 'removed';
@@ -54,7 +52,9 @@ async function moderateRemoveListing({ listingId, moderator, reason = 'Removed b
         link: '/app/marketplace?tab=requests',
         relatedResourceId: pr._id,
         relatedResourceType: 'purchase_request',
+        dedupeKey: `mod:listing:${listing._id}:pr:${pr._id}:pending`,
         metadata: { requestId: pr._id, listingId: listing._id },
+        throwOnError: true,
       });
     }
   }
@@ -105,7 +105,9 @@ async function moderateRemoveListing({ listingId, moderator, reason = 'Removed b
       link: conv ? `/app/marketplace?tab=transactions&conversation=${conv._id}` : '/app/marketplace?tab=requests',
       relatedResourceId: conv ? conv._id : activeReq._id,
       relatedResourceType: conv ? 'conversation' : 'purchase_request',
+      dedupeKey: `mod:listing:${listing._id}:tx:${activeReq._id}:buyer`,
       metadata: { requestId: activeReq._id, listingId: listing._id, conversationId: conv?._id || null },
+      throwOnError: true,
     });
 
     await createNotification({
@@ -117,7 +119,9 @@ async function moderateRemoveListing({ listingId, moderator, reason = 'Removed b
       link: '/app/notifications',
       relatedResourceId: listing._id,
       relatedResourceType: 'marketplace_listing',
+      dedupeKey: `mod:listing:${listing._id}:tx:${activeReq._id}:seller`,
       metadata: { requestId: activeReq._id, listingId: listing._id },
+      throwOnError: true,
     });
   }
 
@@ -132,7 +136,9 @@ async function moderateRemoveListing({ listingId, moderator, reason = 'Removed b
       link: '/app/notifications',
       relatedResourceId: listing._id,
       relatedResourceType: 'marketplace_listing',
+      dedupeKey: `mod:listing:${listing._id}:seller`,
       metadata: { listingId: listing._id },
+      throwOnError: true,
     });
   }
 
@@ -152,7 +158,7 @@ async function moderateRemoveListing({ listingId, moderator, reason = 'Removed b
     });
   }
 
-  return listing;
+  return { listing, imagesToCleanup };
 }
 
 module.exports = {

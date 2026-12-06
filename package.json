@@ -2,6 +2,9 @@
   "name": "student-hub",
   "version": "1.0.0",
   "description": "Student Hub — Campus OS Full-Stack Community & Marketplace Platform",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "install:all": "npm --prefix server install && npm --prefix client install",
     "start": "node scripts/start-all.js",
@@ -10,20 +13,24 @@
     "dev:server": "npm --prefix server run dev",
     "build": "npm --prefix client run build",
     "build:client": "npm --prefix client run build",
+    "build:prod": "npm --prefix server ci --omit=dev && npm --prefix client ci --include=dev && npm --prefix client run build",
+    "start:prod": "node server/index.js",
     "lint": "npm --prefix client run lint && npm --prefix server run lint",
     "test": "npm --prefix server test",
     "test:server": "npm --prefix server test",
     "test:e2e": "node --test tests/e2e.test.mjs",
     "seed": "npm --prefix server run seed",
     "create-admin": "npm --prefix server run create-admin",
-    "migrate:sqlite": "npm --prefix server run migrate:sqlite"
+    "migrate:images": "npm --prefix server run migrate:images",
+    "cleanup:notifications": "npm --prefix server run cleanup:notifications"
   },
   "keywords": [
     "student-hub",
     "react",
     "express",
     "mongodb",
-    "mongoose",
+    "gridfs",
+    "groq",
     "ollama",
     "campus-os"
   ],

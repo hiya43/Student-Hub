@@ -50,19 +50,27 @@ function csrfProtection(req, res, next) {
     return next();
   }
 
-  // For cookie-based state-changing browser requests, validate Origin / Referer against allowed CLIENT_URL
+  // For cookie-based state-changing browser requests, validate Origin / Referer against allowed origins
   const origin = req.headers.origin;
   const referer = req.headers.referer;
-  const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+  const clientUrl = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/+$/, '');
+  const renderUrl = (process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+  const reqHostOrigin = req.get('host') ? `${req.protocol}://${req.get('host')}` : '';
+
+  const isTrustedPrefix = (val) =>
+    val === clientUrl ||
+    val.startsWith(`${clientUrl}/`) ||
+    (renderUrl && (val === renderUrl || val.startsWith(`${renderUrl}/`))) ||
+    (reqHostOrigin && (val === reqHostOrigin || val.startsWith(`${reqHostOrigin}/`))) ||
+    val.startsWith('http://localhost:') ||
+    val.startsWith('http://127.0.0.1:');
 
   if (origin) {
-    const allowed = origin === clientUrl || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:');
-    if (!allowed) {
+    if (!isTrustedPrefix(origin)) {
       return res.status(403).json({ error: 'CSRF validation failed: untrusted origin.' });
     }
   } else if (referer) {
-    const allowed = referer.startsWith(clientUrl) || referer.startsWith('http://localhost:') || referer.startsWith('http://127.0.0.1:');
-    if (!allowed) {
+    if (!isTrustedPrefix(referer)) {
       return res.status(403).json({ error: 'CSRF validation failed: untrusted referer.' });
     }
   } else if (req.cookies && req.cookies.token && !req.headers['x-requested-with']) {

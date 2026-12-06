@@ -1,7 +1,36 @@
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 const { MarketplaceListing, Report, PurchaseRequest } = require('../models');
 const { moderateRemoveListing } = require('../services/marketplaceModerationService');
-const { cleanupUploadedFiles } = require('../middleware/upload');
+const { cleanupUploadedFiles, MAX_MARKETPLACE_IMAGES } = require('../middleware/upload');
+const { uploadBufferToGridFS, deleteGridFsFileById, getGridFSBucket, extractGridFsFileId } = require('../services/gridfsService');
+const { notifyAdminsOfReport } = require('../services/notificationService');
+
+async function uploadMarketplaceBuffersToGridFS(files = [], ownerId) {
+  const uploaded = [];
+  try {
+    for (const file of files) {
+      const filename = `listing-${ownerId}-${Date.now()}-${crypto.randomUUID()}.webp`;
+      const res = await uploadBufferToGridFS({
+        buffer: file.buffer,
+        filename,
+        contentType: file.mimetype || 'image/webp',
+        metadata: {
+          ownerId: ownerId.toString(),
+          resourceType: 'marketplace',
+        },
+      });
+      uploaded.push(res);
+    }
+    return uploaded;
+  } catch (err) {
+    // Rollback partial uploads
+    for (const item of uploaded) {
+      await deleteGridFsFileById(item.fileId);
+    }
+    throw err;
+  }
+}
 
 exports.listListings = async (req, res) => {
   try {
@@ -100,7 +129,6 @@ exports.getListingById = async (req, res) => {
     const requestingUserId = req.user ? req.user._id : null;
     const safeItem = listing.toSafeObject(requestingUserId);
 
-    // Include whether requesting buyer already has a purchase request for this listing
     if (requestingUserId) {
       const existingReq = await PurchaseRequest.findOne({
         listing: listing._id,
@@ -117,47 +145,59 @@ exports.getListingById = async (req, res) => {
 };
 
 exports.createListing = async (req, res) => {
+  let uploadedFiles = [];
   try {
     const { title, description, category, condition, price, additionalInfo } = req.body;
 
     if (!title || !title.trim()) {
-      if (req.files) cleanupUploadedFiles(req.files.map((f) => `/uploads/${f.filename}`));
       return res.status(400).json({ error: 'Product title is required.' });
     }
 
     if (!description || !description.trim()) {
-      if (req.files) cleanupUploadedFiles(req.files.map((f) => `/uploads/${f.filename}`));
       return res.status(400).json({ error: 'Product description is required.' });
     }
 
     if (!category) {
-      if (req.files) cleanupUploadedFiles(req.files.map((f) => `/uploads/${f.filename}`));
       return res.status(400).json({ error: 'Category is required.' });
     }
 
     if (price === undefined || price === '' || isNaN(Number(price)) || Number(price) < 0) {
-      if (req.files) cleanupUploadedFiles(req.files.map((f) => `/uploads/${f.filename}`));
       return res.status(400).json({ error: 'A valid price in INR (0 or greater) is required.' });
     }
 
     let images = [];
     if (req.files && req.files.length > 0) {
-      images = req.files.map((f) => `/uploads/${f.filename}`);
+      if (req.files.length > MAX_MARKETPLACE_IMAGES) {
+        return res.status(400).json({ error: `Maximum ${MAX_MARKETPLACE_IMAGES} images are allowed per listing.` });
+      }
+      uploadedFiles = await uploadMarketplaceBuffersToGridFS(req.files, req.user._id);
+      images = uploadedFiles.map((f) => f.url);
     } else if (req.body.images) {
       const provided = Array.isArray(req.body.images) ? req.body.images : [req.body.images];
-      // Reject base64 data URIs
       if (provided.some((img) => typeof img === 'string' && img.trim().toLowerCase().startsWith('data:'))) {
         return res.status(400).json({ error: 'Base64 image strings are not allowed. Upload image files instead.' });
       }
-      images = provided.filter((img) => typeof img === 'string' && img.startsWith('/uploads/'));
+      // Verify any supplied GridFS image URL belongs to the current user
+      const bucket = getGridFSBucket();
+      for (const img of provided) {
+        const fileId = extractGridFsFileId(img);
+        if (!fileId) {
+          return res.status(400).json({ error: 'External or arbitrary image URLs are not allowed. Upload image files instead.' });
+        }
+        const docs = await bucket.find({ _id: new mongoose.Types.ObjectId(fileId) }).limit(1).toArray();
+        if (!docs.length || String(docs[0].metadata?.ownerId) !== req.user._id.toString()) {
+          return res.status(403).json({ error: 'You cannot attach another user\'s uploaded image.' });
+        }
+        images.push(`/api/images/${fileId}`);
+      }
     }
 
     if (images.length === 0) {
       return res.status(400).json({ error: 'At least one product image is required.' });
     }
-    if (images.length > 5) {
-      if (req.files) cleanupUploadedFiles(images);
-      return res.status(400).json({ error: 'Maximum 5 images are allowed per listing.' });
+    if (images.length > MAX_MARKETPLACE_IMAGES) {
+      for (const f of uploadedFiles) await deleteGridFsFileById(f.fileId);
+      return res.status(400).json({ error: `Maximum ${MAX_MARKETPLACE_IMAGES} images are allowed per listing.` });
     }
 
     const listing = await MarketplaceListing.create({
@@ -179,32 +219,34 @@ exports.createListing = async (req, res) => {
       item: listing.toSafeObject(req.user._id),
     });
   } catch (err) {
-    if (req.files) cleanupUploadedFiles(req.files.map((f) => `/uploads/${f.filename}`));
+    for (const f of uploadedFiles) {
+      await deleteGridFsFileById(f.fileId);
+    }
+    if (err.code === 'STORAGE_QUOTA_EXCEEDED') {
+      return res.status(507).json({ error: err.message });
+    }
     console.error('[MarketplaceController.createListing] Error:', err);
-    return res.status(500).json({ error: 'Failed to create marketplace listing.' });
+    return res.status(err.statusCode || 500).json({ error: err.message || 'Failed to create marketplace listing.' });
   }
 };
 
 exports.updateListing = async (req, res) => {
+  let uploadedReplacementFiles = [];
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      if (req.files) cleanupUploadedFiles(req.files.map((f) => `/uploads/${f.filename}`));
       return res.status(400).json({ error: 'Invalid listing ID.' });
     }
 
     const listing = await MarketplaceListing.findOne({ _id: req.params.id, isDeleted: false });
     if (!listing) {
-      if (req.files) cleanupUploadedFiles(req.files.map((f) => `/uploads/${f.filename}`));
       return res.status(404).json({ error: 'Listing not found.' });
     }
 
     if (listing.seller.toString() !== req.user._id.toString()) {
-      if (req.files) cleanupUploadedFiles(req.files.map((f) => `/uploads/${f.filename}`));
       return res.status(403).json({ error: 'Not authorized to edit this listing.' });
     }
 
-    if (listing.status === 'reserved' || listing.status === 'sold') {
-      if (req.files) cleanupUploadedFiles(req.files.map((f) => `/uploads/${f.filename}`));
+    if (listing.status !== 'available') {
       return res.status(400).json({
         error: `Cannot edit listing while it is ${listing.status}. Cancel or complete the active transaction first.`,
       });
@@ -219,13 +261,23 @@ exports.updateListing = async (req, res) => {
     if (price !== undefined && !isNaN(Number(price)) && Number(price) >= 0) listing.price = Number(price);
     if (additionalInfo !== undefined) listing.additionalInfo = additionalInfo.trim();
 
+    const oldImages = [...listing.images];
     if (req.files && req.files.length > 0) {
-      const oldImages = [...listing.images];
-      listing.images = req.files.map((f) => `/uploads/${f.filename}`);
-      cleanupUploadedFiles(oldImages);
+      if (req.files.length > MAX_MARKETPLACE_IMAGES) {
+        return res.status(400).json({ error: `Maximum ${MAX_MARKETPLACE_IMAGES} images are allowed per listing.` });
+      }
+      // Step 1 & 2: Upload new images to GridFS before modifying DB
+      uploadedReplacementFiles = await uploadMarketplaceBuffersToGridFS(req.files, req.user._id);
+      listing.images = uploadedReplacementFiles.map((f) => f.url);
     }
 
+    // Step 3 & 4: Confirm DB update succeeds before deleting old images
     await listing.save();
+
+    if (uploadedReplacementFiles.length > 0) {
+      await cleanupUploadedFiles(oldImages);
+    }
+
     await listing.populate('seller', 'name username department year avatarUrl bio');
 
     return res.json({
@@ -233,8 +285,14 @@ exports.updateListing = async (req, res) => {
       item: listing.toSafeObject(req.user._id),
     });
   } catch (err) {
-    if (req.files) cleanupUploadedFiles(req.files.map((f) => `/uploads/${f.filename}`));
-    return res.status(500).json({ error: 'Failed to update listing.' });
+    // DB update failed -> remove newly uploaded orphaned files and preserve old images
+    for (const f of uploadedReplacementFiles) {
+      await deleteGridFsFileById(f.fileId);
+    }
+    if (err.code === 'STORAGE_QUOTA_EXCEEDED') {
+      return res.status(507).json({ error: err.message });
+    }
+    return res.status(err.statusCode || 500).json({ error: err.message || 'Failed to update listing.' });
   }
 };
 
@@ -256,7 +314,6 @@ exports.deleteListing = async (req, res) => {
       return res.status(403).json({ error: 'Not authorized to delete this listing.' });
     }
 
-    // Sellers cannot delete a reserved or sold listing with active/historical transaction integrity
     if (isOwner && !isAdmin && listing.status === 'reserved') {
       return res.status(400).json({
         error: 'Cannot delete a reserved listing with an active accepted transaction. Cancel the transaction first.',
@@ -271,40 +328,57 @@ exports.deleteListing = async (req, res) => {
 
     if (isAdmin && !isOwner) {
       const reason = req.body?.reason || 'Removed via Marketplace Moderation';
-      await moderateRemoveListing({
-        listingId: listing._id,
-        moderator: req.user,
-        reason,
-        req,
+      let imagesToCleanup = [];
+      await mongoose.connection.transaction(async () => {
+        const result = await moderateRemoveListing({
+          listingId: listing._id,
+          moderator: req.user,
+          reason,
+          req,
+        });
+        if (result) imagesToCleanup = result.imagesToCleanup || [];
       });
+      if (imagesToCleanup.length > 0) {
+        await cleanupUploadedFiles(imagesToCleanup);
+      }
       return res.json({ message: 'Listing removed and associated transactions updated.' });
     }
 
-    listing.isDeleted = true;
-    listing.status = 'removed';
-    await listing.save();
-
-    // Reject any lingering pending requests for this deleted listing
-    await PurchaseRequest.updateMany(
-      { listing: listing._id, status: 'pending' },
-      {
-        $set: { status: 'rejected' },
-        $push: {
-          statusHistory: {
-            status: 'rejected',
-            changedAt: new Date(),
-            changedBy: req.user._id,
-            note: 'Listing was removed by seller',
-          },
-        },
+    const imagesToCleanup = [...(listing.images || [])];
+    await mongoose.connection.transaction(async () => {
+      const fresh = await MarketplaceListing.findOneAndUpdate(
+        { _id: listing._id, isDeleted: false, status: 'available' },
+        { $set: { isDeleted: true, status: 'removed' } },
+        { new: true }
+      );
+      if (!fresh) {
+        const err = new Error('Listing state changed concurrently. Refresh and try again.');
+        err.statusCode = 409;
+        throw err;
       }
-    );
 
-    cleanupUploadedFiles(listing.images);
+      await PurchaseRequest.updateMany(
+        { listing: listing._id, status: 'pending' },
+        {
+          $set: { status: 'rejected' },
+          $push: {
+            statusHistory: {
+              status: 'rejected',
+              changedAt: new Date(),
+              changedBy: req.user._id,
+              note: 'Listing was removed by seller',
+            },
+          },
+        }
+      );
+    });
+
+    // Clean up GridFS images only after transaction commits
+    await cleanupUploadedFiles(imagesToCleanup);
 
     return res.json({ message: 'Listing removed successfully.' });
   } catch (err) {
-    return res.status(500).json({ error: 'Failed to delete listing.' });
+    return res.status(err.statusCode || 500).json({ error: err.message || 'Failed to delete listing.' });
   }
 };
 
@@ -320,7 +394,9 @@ exports.updateStatus = async (req, res) => {
       return res.status(404).json({ error: 'Listing not found.' });
     }
 
-    if (listing.seller.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+    const isSeller = listing.seller.toString() === req.user._id.toString();
+    const isAdmin = req.user.role === 'admin';
+    if (!isSeller && !isAdmin) {
       return res.status(403).json({ error: 'Not authorized.' });
     }
 
@@ -328,30 +404,62 @@ exports.updateStatus = async (req, res) => {
       return res.status(400).json({ error: 'Invalid status transition.' });
     }
 
-    // Prevent arbitrary status bypass if reserved by an active purchase request
-    if (listing.status === 'reserved' && req.user.role !== 'admin') {
-      const activeApproved = await PurchaseRequest.findOne({
-        listing: listing._id,
-        status: 'approved',
-      });
-      if (activeApproved) {
+    // Strict backend state machine: sellers cannot bypass the purchase workflow
+    if (!isAdmin) {
+      if (status === 'reserved' || status === 'sold') {
         return res.status(400).json({
-          error: 'Listing is reserved for an active purchase request. Complete or cancel the purchase request instead.',
+          error: 'Listings can only become reserved or sold through the purchase request workflow.',
         });
       }
+      if (listing.status === 'reserved' || listing.status === 'sold' || listing.status === 'removed') {
+        return res.status(400).json({
+          error: `Cannot manually change status from ${listing.status} to ${status}.`,
+        });
+      }
+      if (status === 'removed') {
+        await mongoose.connection.transaction(async () => {
+          listing.status = 'removed';
+          listing.isDeleted = true;
+          await listing.save();
+          await PurchaseRequest.updateMany(
+            { listing: listing._id, status: 'pending' },
+            {
+              $set: { status: 'rejected' },
+              $push: {
+                statusHistory: {
+                  status: 'rejected',
+                  changedAt: new Date(),
+                  changedBy: req.user._id,
+                  note: 'Listing removed by seller',
+                },
+              },
+            }
+          );
+        });
+        await cleanupUploadedFiles(listing.images);
+        return res.json({ message: 'Listing marked as removed.', item: listing.toSafeObject(req.user._id) });
+      }
+      return res.json({ message: `Listing status is ${listing.status}.`, item: listing.toSafeObject(req.user._id) });
     }
 
-    listing.status = status;
-    if (status === 'available') {
-      listing.buyerApproved = null;
+    // Admin moderation removal
+    if (status === 'removed') {
+      let imagesToCleanup = [];
+      await mongoose.connection.transaction(async () => {
+        const result = await moderateRemoveListing({
+          listingId: listing._id,
+          moderator: req.user,
+          reason: req.body.reason || 'Removed by administrator',
+          req,
+        });
+        if (result) imagesToCleanup = result.imagesToCleanup || [];
+      });
+      await cleanupUploadedFiles(imagesToCleanup);
+      const updated = await MarketplaceListing.findById(listing._id);
+      return res.json({ message: 'Listing removed.', item: updated.toSafeObject(req.user._id) });
     }
 
-    await listing.save();
-
-    return res.json({
-      message: `Listing marked as ${status}.`,
-      item: listing.toSafeObject(req.user._id),
-    });
+    return res.status(400).json({ error: 'Unsupported status transition.' });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to update listing status.' });
   }
@@ -379,6 +487,12 @@ exports.reportListing = async (req, res) => {
       reason: reason.trim(),
       explanation: (explanation || '').trim(),
       status: 'pending',
+    });
+
+    await notifyAdminsOfReport({
+      report,
+      reporter: req.user,
+      resourceLabel: `listing "${listing.title}"`,
     });
 
     return res.status(201).json({ message: 'Listing reported.', reportId: report._id });

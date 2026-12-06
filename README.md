@@ -1,191 +1,86 @@
 # Student Hub — Campus OS
 
-A full-stack dark-mode campus community and marketplace platform built with React, Vite, Node.js, Express, MongoDB Atlas, JWT authentication, and local Ollama AI.
+A full-stack portfolio and demonstration platform for campus communities, built with **React 18**, **Vite 5**, **Node.js**, **Express**, **MongoDB Atlas (M0)**, **MongoDB GridFS**, **JWT authentication**, **Groq Cloud AI** (production), and **Ollama** (local development), designed for **₹0 free-tier hosting on Render**.
 
-## Features
+---
 
-- **Home Dashboard (`/app/home`)**: Personalised welcome, unread notification preview, active marketplace requests/transactions, recent campus discussions, recent marketplace listings, and quick access to Student Directory and AI Assistant.
-- **Campus Discussions (`/app/discussions`)**: Named and anonymous Q&A posts, nested replies, likes, bookmarks, helpful answer marking, edit/delete for authors, keyword search, category/sort filters, and content reporting.
-- **Consolidated Campus Marketplace (`/app/marketplace`)**:
-  - **Browse**: Search and filter by category, condition, availability, and INR price range; view multi-image details and submit purchase requests (self-purchase and duplicate active requests blocked).
-  - **Sell Item (`+ Sell Item`)**: Upload 1–5 JPEG/PNG/WebP images with magic-byte verification and upload progress tracking.
-  - **My Listings**: Manage listings, inspect incoming requests per listing, and protect active/sold items from unsafe edits or deletion.
-  - **Requests**: Separate Incoming (Accept/Reject) and Outgoing (Track/Cancel) request queues.
-  - **Transactions**: Integrated split-pane transaction history and private transaction-only chat (available only after seller acceptance; read-only upon completion, cancellation, or moderation).
-- **Real-Time Notification System**: Persistent MongoDB notifications with 12-second authenticated polling, focus-refresh, top-bar Notification Bell (`99+` cap), and synchronized unread badges on Marketplace, Requests, Transactions, and individual conversations.
-- **Student & Senior Directory (`/app/directory`)**: Browse and filter students and seniors by name, branch/department, year, skills, and interests (no unrestricted DMs or friend requests).
-- **Local AI Assistant (`/app/chat`)**: Powered by local Ollama with safe public campus context retrieval (excludes private messages and anonymous author identities) and graceful offline/missing-model handling.
-- **Admin Portal (`/app/admin`)**: Role-protected administrative console with real MongoDB statistics, Recharts analytics + CSV export, user suspension/warnings, report moderation, audited anonymous author unmasking, marketplace moderation, campus announcements, audit logs, and system health diagnostics.
+## Problem Statement
 
-## Technology Stack
+College students often rely on fragmented chat groups for academic doubts, second-hand textbooks/calculators, and peer discovery—leading to lost threads, spam, unsafe direct messaging, and zero moderation. **Student Hub — Campus OS** unifies Q&A discussions (with anonymous posting), a transaction-gated campus marketplace, a student/senior directory, and a privacy-aware AI assistant in one clean platform.
 
-- **Frontend**: React 18, Vite 5, React Router 6, Axios, Lucide React, Recharts
-- **Backend**: Node.js, Express 4, Mongoose 8, JWT (`jsonwebtoken`), `bcryptjs`, `multer`, `zod`, `helmet`, `express-rate-limit`
-- **Database**: MongoDB Atlas (replica set required for multi-document purchase transactions)
-- **Local AI**: Ollama (`/api/tags`, `/api/chat`)
-- **Testing**: Node built-in test runner (`node --test`), `supertest`, `mongodb-memory-server` (`MongoMemoryReplSet`), Playwright
+---
 
-## Project Structure
+## Main Features
 
-```text
-student-hub-reviewed/
-├── client/
-│   ├── src/
-│   │   ├── api/client.js
-│   │   ├── components/
-│   │   │   ├── marketplace/
-│   │   │   │   ├── SellItemModal.jsx
-│   │   │   │   └── TransactionsPane.jsx
-│   │   │   ├── AppShell.jsx
-│   │   │   ├── ConfirmModal.jsx
-│   │   │   ├── Navbar.jsx
-│   │   │   ├── PostCard.jsx
-│   │   │   ├── Toast.jsx
-│   │   │   └── WindowCard.jsx
-│   │   ├── context/
-│   │   │   ├── AuthContext.jsx
-│   │   │   └── NotificationContext.jsx
-│   │   ├── pages/
-│   │   │   ├── AdminDashboard.jsx
-│   │   │   ├── AuthPage.jsx
-│   │   │   ├── Chat.jsx
-│   │   │   ├── Directory.jsx
-│   │   │   ├── Feed.jsx
-│   │   │   ├── Home.jsx
-│   │   │   ├── Marketplace.jsx
-│   │   │   ├── Notifications.jsx
-│   │   │   ├── Profile.jsx
-│   │   │   ├── ProfileSetup.jsx
-│   │   │   ├── SavedPosts.jsx
-│   │   │   └── Settings.jsx
-│   │   ├── styles/global.css
-│   │   ├── utils/helpers.jsx
-│   │   ├── App.jsx
-│   │   └── main.jsx
-│   └── package.json
-├── server/
-│   ├── config/
-│   │   ├── db.js
-│   │   └── ollama.js
-│   ├── controllers/
-│   ├── middleware/
-│   ├── models/
-│   ├── routes/
-│   ├── scripts/
-│   │   ├── createAdmin.js
-│   │   └── seed.js
-│   ├── services/
-│   ├── tests/api.test.js
-│   ├── uploads/
-│   ├── utils/
-│   ├── validators/
-│   ├── app.js
-│   ├── index.js
-│   └── .env.example
-├── scripts/start-all.js
-├── tests/e2e.test.mjs
-├── package.json
-└── README.md
-```
+- **Campus Discussion Feed (`/app/home`)**: Named and anonymous Q&A posts, nested replies, likes, bookmarks, helpful answer marking, author editing/deletion, keyword search, category/sort filters, and content reporting.
+- **Transaction-Gated Marketplace (`/app/marketplace`)**:
+  - **Browse & Sell**: Search/filter by category, condition, availability, and INR price range; upload 1–3 images validated by magic-byte + Sharp decoding, stripped of EXIF data, and stored as WebP in **MongoDB GridFS** (`/api/images/:fileId`).
+  - **Atomic Purchase Workflow**: Sellers accept/reject requests inside MongoDB transactions; accepting reserves the listing, rejects competing requests, and opens a private **transaction-only chat** (no general student DMs). Completing or cancelling updates the listing and locks chat as read-only.
+  - **Authoritative Pending Badge**: Red Marketplace badge reflects live incoming pending requests for active listings.
+- **Quiet, Deduplicated Notifications (`/app/notifications`)**: Durable event deduplication (`NotificationEvent`), unread grouping (messages per conversation, comments per discussion, requests per listing), All/Unread filters, delete/clear-read actions, and user preferences in Settings.
+- **Global Light / Dark Theme Switch**: Instant, flash-free theme toggle in the navbar, auth pages, and Settings, persisted in `localStorage` with system-preference detection.
+- **Campus AI Assistant (`/app/chat`)**: Uses **Groq Free Cloud Inference** in production and **Ollama** in local development, with safe public campus retrieval (excluding private chats and anonymous author identities), quota-exhaustion handling, and persistent chat history.
+- **Student & Senior Directory (`/app/directory`)**: Filter peers and seniors by branch, year, skills, and interests.
+- **Role-Protected Admin Portal (`/app/admin`)**: Platform overview, Recharts analytics (light/dark aware) + CSV export, user warnings/suspension, moderation report queue, audited anonymous author unmasking, announcement broadcasts, audit logs, and system health.
 
-## Installation & Windows PowerShell Startup
+---
 
-From the project root in Windows PowerShell:
+## Architecture & Tech Stack
+
+| Layer | Technology |
+|---|---|
+| **Frontend** | React 18, Vite 5, React Router 6, Axios, Lucide React, Recharts |
+| **Backend** | Node.js 20+, Express 4, Mongoose 8, JWT, `bcryptjs`, `multer`, `sharp`, `zod`, `helmet` |
+| **Database & Image Storage** | MongoDB Atlas M0 + Native MongoDB GridFS (`images` bucket) |
+| **AI Inference** | Groq Free (`openai/gpt-oss-20b`) in production; Ollama (`qwen2.5:3b`) locally |
+| **Hosting** | Render Free single web service (Express serves compiled `client/dist` + `/api/*`) |
+
+---
+
+## Local Installation & Development
 
 ```powershell
-# 1. Install root, server, and client dependencies
+# 1. Install dependencies
 npm install
 npm run install:all
 
-# 2. Configure environment (skip if server/.env already exists)
-Copy-Item server/.env.example server/.env
+# 2. Configure environment (preserve existing server/.env if already configured)
+Copy-Item .env.example server/.env
 notepad server/.env
 
-# 3. Start both backend (port 5000) and frontend (port 5173)
+# 3. Start backend (port 5000) and Vite frontend (port 5173)
 npm start
 ```
 
-Open `http://localhost:5173` in your browser.
-API health endpoint: `http://localhost:5000/api/health`.
+- Local Web App: `http://localhost:5173`
+- Health Check: `http://localhost:5000/api/health`
+- Create Admin Account: `npm run create-admin`
 
-## Environment Variables (`server/.env`)
+---
 
-| Variable | Description | Example / Default |
-|---|---|---|
-| `NODE_ENV` | Runtime mode | `development` |
-| `PORT` | Backend API port | `5000` |
-| `CLIENT_URL` | Allowed frontend origin for CORS/CSRF | `http://localhost:5173` |
-| `MONGODB_URI` | MongoDB Atlas SRV connection string (required) | `mongodb+srv://...` |
-| `JWT_SECRET` | Secret for signing JWT tokens (auto-generated if blank) | 96-char hex |
-| `JWT_EXPIRES_IN` | Token expiration duration | `7d` |
-| `ALLOWED_EMAIL_DOMAINS` | Optional comma-separated registration domains | `.edu,.ac.in` (blank = any) |
-| `OLLAMA_BASE_URL` | Local Ollama server URL | `http://localhost:11434` |
-| `OLLAMA_MODEL` | Ollama model tag to query | `qwen2.5:3b` |
-| `UPLOAD_DIR` | Directory for uploaded images | `uploads` |
-| `MAX_IMAGE_SIZE_MB` | Max image upload size in MB | `5` |
+## Production Deployment (Render Free)
 
-## MongoDB Atlas & Windows DNS Workaround
+See [FREE_DEPLOYMENT_GUIDE.md](FREE_DEPLOYMENT_GUIDE.md) for exact step-by-step instructions covering Render Free (`render.yaml`), MongoDB Atlas M0 Network Access, GridFS storage quotas, Groq Free API setup, admin creation, and backups.
 
-- **Replica Set Requirement**: Marketplace purchase creation, acceptance, rejection, cancellation, and completion use MongoDB multi-document transactions (`mongoose.connection.transaction`). MongoDB Atlas clusters provide replica sets out of the box.
-- **DNS Workaround**: On Windows, Node.js `mongodb+srv://` SRV lookups can fail against certain local ISP/router DNS resolvers. `server/index.js`, `server/scripts/createAdmin.js`, and `server/scripts/seed.js` explicitly configure `require('dns').setServers(['8.8.8.8', '1.1.1.1'])` before connecting to Atlas.
+---
 
-## Ollama Local AI Setup & Troubleshooting
-
-1. Install Ollama and start the local service:
-   ```powershell
-   ollama serve
-   ```
-2. Pull the configured model (matching `OLLAMA_MODEL` in `server/.env`):
-   ```powershell
-   ollama pull qwen2.5:3b
-   ```
-3. Verify installed models:
-   ```powershell
-   ollama list
-   ```
-4. If Ollama is offline or the model is missing, the AI Assistant page displays a clear status banner while all other Student Hub modules remain fully usable.
-
-## Admin Account Creation & Portal Access
-
-Create or promote an administrator securely via the interactive CLI script:
+## Testing
 
 ```powershell
-npm run create-admin
-```
+# Syntax & production frontend build check
+npm run lint
 
-*(Equivalent to `node server/scripts/createAdmin.js`.)*
-Enter the administrator email, name, optional username, and a password (minimum 8 characters). Passwords are hashed with `bcryptjs` (12 rounds) and logged to `AuditLog`.
-
-**Accessing the Admin Portal:**
-1. Open `http://localhost:5173` and click the **Admin Portal** tab on the sign-in card, then enter your administrator credentials.
-2. Or, if already signed in as an admin, open the **Profile Dropdown** in the top-right navigation bar and click **Admin Portal** (`/app/admin`).
-
-## Marketplace Workflow & Notification Behaviour
-
-1. **Browse & Request**: Buyers browse available listings and click **Request to Buy** (self-purchase and duplicate active requests are prevented). Sellers receive a persistent `purchase_request` notification, incrementing the Notification Bell badge, Marketplace nav badge, and Requests tab badge.
-2. **Accept & Chat**: Sellers accept a pending request in **Marketplace -> Requests** (or **My Listings -> Requests**). This atomically reserves the listing, rejects competing pending requests, and creates one private transaction conversation under **Marketplace -> Transactions**.
-3. **Transaction Messaging**: Only the buyer and seller can read or send messages in that transaction. Opening a conversation marks its unread messages and corresponding message notifications as read, synchronizing all badges.
-4. **Complete / Cancel**: Sellers can mark an accepted transaction as **Completed** (listing becomes `sold`, conversation becomes read-only). Either party can **Cancel** an accepted transaction (listing returns to `available`, conversation becomes read-only).
-5. **Notification Synchronization**: Notifications are polled every 12 seconds, refreshed on window focus, and updated immediately after actions. Reading a notification does not alter the underlying purchase request status.
-
-## Testing & Build Commands
-
-```powershell
-# Backend security & integration test suite (uses isolated MongoMemoryReplSet)
+# Backend security, GridFS, notification, marketplace & AI integration tests
 npm test
 
-# Frontend production build
-npm run build
-
-# Playwright end-to-end browser test suite (requires built client/dist)
+# Playwright end-to-end browser suite (desktop + mobile + light/dark themes)
 npm run test:e2e
-
-# Syntax checks
-npm run lint
 ```
 
-## Known Limitations
+---
 
-- No outbound email/SMTP verification or password-reset flow is included; password changes are performed from Account Settings while authenticated.
-- Uploaded images are stored on local disk (`server/uploads/`) rather than external object storage.
-- Local AI responses require a running Ollama instance with the configured model pulled locally.
+## Security Considerations & Known Limitations
+
+- **Zero-Cost Hosting Constraints:** Render Free spins down after 15 minutes of inactivity (~50–60s cold start); MongoDB Atlas M0 caps total storage at 512 MB (enforced conservatively at 460 MB for image uploads); Groq Free enforces per-minute/per-day token and request limits.
+- **External AI Provider:** Production AI queries are processed by Groq Cloud; private marketplace messages and anonymous author identities are never sent to Groq.
+- **Portfolio Scope:** Built as a personal portfolio and college demonstration project rather than high-concurrency multi-thousand-user production infrastructure.

@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { Post, Comment, Like, Bookmark, User, Report } = require('../models');
-const { createNotification } = require('../services/notificationService');
+const { createNotification, notifyAdminsOfReport } = require('../services/notificationService');
 const { logAuditAction } = require('../services/auditService');
 
 function maskAuthor(doc, requestingUserId) {
@@ -331,21 +331,6 @@ exports.toggleLike = async (req, res) => {
       post.likeCount += 1;
       await post.save();
 
-      // Notify post author if not anonymous to self
-      if (post.author.toString() !== req.user._id.toString()) {
-        await createNotification({
-          recipient: post.author,
-          sender: req.user._id,
-          type: 'like',
-          title: 'New Like on your post',
-          message: `${req.user.name} liked your post "${post.title || post.content.slice(0, 30)}..."`,
-          link: `/app/home?post=${post._id}`,
-          relatedResourceId: post._id,
-          relatedResourceType: 'post',
-          metadata: { postId: post._id },
-        });
-      }
-
       return res.json({ message: 'Liked post', has_liked: true, likeCount: post.likeCount });
     }
   } catch (err) {
@@ -434,20 +419,52 @@ exports.addComment = async (req, res) => {
 
     await comment.populate('author', 'name username department year avatarUrl');
 
-    // Notify post author if not the commenter
+    const commenterName = isAnonymous ? 'An anonymous student' : req.user.name;
+    const postSnippet = (post.title || post.content || 'discussion').slice(0, 40);
+
+    // Notify post author if not the commenter (grouped by discussion)
     if (post.author.toString() !== req.user._id.toString()) {
-      const commenterName = isAnonymous ? 'An anonymous student' : req.user.name;
       await createNotification({
         recipient: post.author,
         sender: isAnonymous ? null : req.user._id,
         type: 'comment',
-        title: 'New Comment on your post',
-        message: `${commenterName} commented: "${content.trim().slice(0, 40)}..."`,
+        title: 'New Comment on your discussion',
+        message: `${commenterName} commented on "${postSnippet}": "${content.trim().slice(0, 50)}"`,
+        groupedTitle: (count) => `${count} New Comments on Your Discussion`,
+        groupedMessage: (count) => `${count} students commented on your discussion "${postSnippet}".`,
         link: `/app/home?post=${post._id}`,
         relatedResourceId: post._id,
         relatedResourceType: 'post',
+        dedupeKey: `comment:${comment._id}:post`,
+        groupKey: `post_comments:${post._id}`,
         metadata: { postId: post._id, commentId: comment._id },
       });
+    }
+
+    // Notify parent comment author on direct reply (grouped by parent comment, preserving anonymity)
+    if (parentComment && mongoose.Types.ObjectId.isValid(parentComment)) {
+      const parent = await Comment.findById(parentComment).select('author content');
+      if (
+        parent &&
+        parent.author.toString() !== req.user._id.toString() &&
+        parent.author.toString() !== post.author.toString()
+      ) {
+        await createNotification({
+          recipient: parent.author,
+          sender: isAnonymous ? null : req.user._id,
+          type: 'reply',
+          title: 'New Reply to your comment',
+          message: `${commenterName} replied to your comment: "${content.trim().slice(0, 50)}"`,
+          groupedTitle: (count) => `${count} New Replies to Your Comment`,
+          groupedMessage: (count) => `${count} students replied to your comment in "${postSnippet}".`,
+          link: `/app/home?post=${post._id}`,
+          relatedResourceId: post._id,
+          relatedResourceType: 'post',
+          dedupeKey: `comment:${comment._id}:reply`,
+          groupKey: `comment_replies:${parent._id}`,
+          metadata: { postId: post._id, commentId: comment._id, parentCommentId: parent._id },
+        });
+      }
     }
 
     const isCommentAuthor = comment.author._id.toString() === req.user._id.toString();
@@ -611,6 +628,12 @@ exports.reportPost = async (req, res) => {
       status: 'pending',
     });
 
+    await notifyAdminsOfReport({
+      report,
+      reporter: req.user,
+      resourceLabel: `discussion "${(post.title || post.content).slice(0, 40)}"`,
+    });
+
     return res.status(201).json({ message: 'Report submitted. Moderators will review it shortly.', reportId: report._id });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to submit report.' });
@@ -639,6 +662,12 @@ exports.reportComment = async (req, res) => {
       reason: reason.trim(),
       explanation: (explanation || '').trim(),
       status: 'pending',
+    });
+
+    await notifyAdminsOfReport({
+      report,
+      reporter: req.user,
+      resourceLabel: `comment "${comment.content.slice(0, 40)}"`,
     });
 
     return res.status(201).json({ message: 'Comment reported successfully.', reportId: report._id });

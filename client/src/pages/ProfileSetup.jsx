@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { UserCheck, AlertCircle, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import WindowCard from '../components/WindowCard';
+import ThemeToggle from '../components/ThemeToggle';
 
 export default function ProfileSetup() {
   const { user, updateProfile, showToast } = useAuth();
@@ -47,7 +48,10 @@ export default function ProfileSetup() {
   };
 
   return (
-    <div className="auth-page">
+    <div className="auth-page" style={{ position: 'relative' }}>
+      <div style={{ position: 'absolute', top: '18px', right: '20px' }}>
+        <ThemeToggle />
+      </div>
       <div style={{ width: '100%', maxWidth: '500px' }}>
         <WindowCard
           title="Complete Your Student Profile"

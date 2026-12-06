@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { Conversation, Message, PurchaseRequest, MarketplaceListing, User, Report, Notification } = require('../models');
-const { createNotification } = require('../services/notificationService');
+const { createNotification, notifyAdminsOfReport } = require('../services/notificationService');
 
 /**
  * Helper to validate conversation authorization & transaction integrity
@@ -308,10 +308,13 @@ exports.sendMessage = async (req, res) => {
       type: 'message',
       title: `Transaction Chat: ${conversation.listing.title}`,
       message: `${req.user.name}: "${content.trim().slice(0, 60)}${content.trim().length > 60 ? '...' : ''}"`,
+      groupedTitle: (count) => `Transaction Chat: ${conversation.listing.title}`,
+      groupedMessage: (count) => `You have ${count} new marketplace messages for "${conversation.listing.title}".`,
       link: `/app/marketplace?tab=transactions&conversation=${conversation._id}`,
       relatedResourceId: conversation._id,
       relatedResourceType: 'conversation',
       dedupeKey: `msg:${message._id}`,
+      groupKey: `conv_messages:${conversation._id}`,
       metadata: {
         conversationId: conversation._id,
         messageId: message._id,
@@ -392,6 +395,12 @@ exports.reportMessage = async (req, res) => {
       reason: reason.trim(),
       explanation: (explanation || '').trim(),
       status: 'pending',
+    });
+
+    await notifyAdminsOfReport({
+      report,
+      reporter: req.user,
+      resourceLabel: 'marketplace transaction message',
     });
 
     return res.status(201).json({ message: 'Message reported for moderation review.', reportId: report._id });

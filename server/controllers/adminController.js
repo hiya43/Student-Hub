@@ -12,9 +12,10 @@ const {
   Message,
 } = require('../models');
 const { logAuditAction } = require('../services/auditService');
-const { checkOllamaHealth } = require('../services/ollamaService');
+const { getAiStatus } = require('../services/aiService');
 const { createNotification } = require('../services/notificationService');
 const { moderateRemoveListing } = require('../services/marketplaceModerationService');
+const { cleanupUploadedFiles } = require('../middleware/upload');
 
 function getDateFilter(range) {
   const now = new Date();
@@ -90,11 +91,9 @@ exports.getAnalytics = async (req, res) => {
     const { range = '30d' } = req.query;
     const sinceDate = getDateFilter(range);
     const dateMatch = sinceDate ? { createdAt: { $gte: sinceDate } } : {};
-    const activeMatch = sinceDate ? { lastActive: { $gte: sinceDate } } : {};
 
     const [
       userGrowth,
-      dailyActiveUsers,
       discussionActivity,
       postsByCategory,
       marketplaceByCategory,
@@ -108,12 +107,6 @@ exports.getAnalytics = async (req, res) => {
         { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, count: { $sum: 1 } } },
         { $sort: { _id: 1 } },
         { $project: { date: '$_id', count: 1, _id: 0 } },
-      ]),
-      User.aggregate([
-        { $match: { role: 'student', suspended: false, ...activeMatch } },
-        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$lastActive' } }, activeUsers: { $sum: 1 } } },
-        { $sort: { _id: 1 } },
-        { $project: { date: '$_id', activeUsers: 1, _id: 0 } },
       ]),
       Post.aggregate([
         { $match: { isDeleted: false, ...dateMatch } },
@@ -161,7 +154,6 @@ exports.getAnalytics = async (req, res) => {
       analytics: {
         range,
         userGrowth,
-        dailyActiveUsers,
         discussionActivity,
         postsByCategory,
         marketplaceByCategory,
@@ -456,11 +448,13 @@ exports.updateReport = async (req, res) => {
       return res.status(400).json({ error: 'Invalid report status.' });
     }
 
+    const prevStatus = report.status;
     report.status = status;
     report.reviewNotes = (reviewNotes || '').trim();
     report.reviewedBy = req.user._id;
     report.reviewedAt = new Date();
 
+    let marketplaceImagesToCleanup = [];
     if (removeContent) {
       report.actionTaken = 'Report upheld and reported content removed';
       if (report.contentType === 'post') {
@@ -471,12 +465,18 @@ exports.updateReport = async (req, res) => {
       } else if (report.contentType === 'comment') {
         await Comment.findByIdAndUpdate(report.contentId, { isDeleted: true });
       } else if (report.contentType === 'marketplace') {
-        await moderateRemoveListing({
-          listingId: report.contentId,
-          moderator: req.user,
-          reason: reviewNotes || report.reason || 'Policy violation',
-          req,
+        await mongoose.connection.transaction(async () => {
+          const result = await moderateRemoveListing({
+            listingId: report.contentId,
+            moderator: req.user,
+            reason: reviewNotes || report.reason || 'Policy violation',
+            req,
+          });
+          if (result) marketplaceImagesToCleanup = result.imagesToCleanup || [];
         });
+        if (marketplaceImagesToCleanup.length > 0) {
+          await cleanupUploadedFiles(marketplaceImagesToCleanup);
+        }
       } else if (report.contentType === 'message') {
         await Message.findByIdAndUpdate(report.contentId, { isDeleted: true });
       }
@@ -488,14 +488,20 @@ exports.updateReport = async (req, res) => {
 
     await report.save();
 
-    await createNotification({
-      recipient: report.reporter,
-      sender: req.user._id,
-      type: 'moderation',
-      title: 'Moderation Report Updated',
-      message: `Your ${report.contentType} report has been marked as ${status}. ${report.actionTaken}`,
-      link: '/app/notifications',
-    });
+    // Only notify reporter on meaningful final moderation decision transitions
+    if (prevStatus !== status && ['upheld', 'dismissed'].includes(status)) {
+      await createNotification({
+        recipient: report.reporter,
+        sender: req.user._id,
+        type: 'moderation',
+        title: 'Moderation Report Resolved',
+        message: `Your ${report.contentType} report was ${status}. ${report.actionTaken}`,
+        link: '/app/notifications',
+        relatedResourceId: report._id,
+        relatedResourceType: 'report',
+        dedupeKey: `report:${report._id}:decision:${status}`,
+      });
+    }
 
     await logAuditAction({
       actor: req.user,
@@ -625,31 +631,36 @@ exports.createAnnouncement = async (req, res) => {
       return res.status(400).json({ error: 'Title and message are required.' });
     }
 
+    const announcementId = new mongoose.Types.ObjectId();
     const students = await User.find({ role: 'student', suspended: false }).select('_id');
-    const notifs = students.map((s) => ({
-      recipient: s._id,
-      sender: req.user._id,
-      type: 'announcement',
-      title: `Announcement: ${title.trim()}`,
-      message: message.trim(),
-      link: '/app/home',
-    }));
+    let sentCount = 0;
 
-    if (notifs.length > 0) {
-      await Notification.insertMany(notifs);
+    for (const s of students) {
+      const notif = await createNotification({
+        recipient: s._id,
+        sender: req.user._id,
+        type: 'announcement',
+        title: `Announcement: ${title.trim()}`,
+        message: message.trim(),
+        link: '/app/home',
+        relatedResourceId: announcementId,
+        relatedResourceType: 'announcement',
+        dedupeKey: `announcement:${announcementId}:${s._id}`,
+      });
+      if (notif) sentCount += 1;
     }
 
     await logAuditAction({
       actor: req.user,
       action: 'BROADCAST_ANNOUNCEMENT',
       targetType: 'system',
-      targetId: null,
-      details: { title, recipientCount: students.length },
+      targetId: announcementId,
+      details: { title, recipientCount: sentCount },
       req,
     });
 
     return res.status(201).json({
-      message: `Announcement broadcast successfully to ${students.length} students.`,
+      message: `Announcement broadcast successfully to ${sentCount} students.`,
     });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to broadcast announcement.' });
@@ -673,7 +684,7 @@ exports.getSystemHealth = async (req, res) => {
   try {
     const mongoState = mongoose.connection.readyState;
     const mongoStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
-    const ollamaHealth = await checkOllamaHealth();
+    const aiStatus = await getAiStatus();
 
     return res.json({
       health: {
@@ -683,7 +694,8 @@ exports.getSystemHealth = async (req, res) => {
           host: mongoose.connection.host || 'local',
           name: mongoose.connection.name || 'student_hub',
         },
-        ollama: ollamaHealth,
+        ai: aiStatus,
+        ollama: aiStatus,
         server: {
           uptimeSeconds: Math.floor(process.uptime()),
           nodeVersion: process.version,

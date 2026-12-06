@@ -33,7 +33,7 @@ export default function SellItemModal({ open, onClose, onCreated, showToast }) {
 
   const handleFileChange = (e) => {
     setError('');
-    const files = Array.from(e.target.files || []).slice(0, 5);
+    const files = Array.from(e.target.files || []).slice(0, 3);
     for (const f of files) {
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type)) {
         setError('Only JPEG, PNG, and WebP images are supported.');
@@ -217,7 +217,7 @@ export default function SellItemModal({ open, onClose, onCreated, showToast }) {
 
           <div>
             <label className="form-label" htmlFor="sell-images">
-              Product Images * (1–5 images: JPEG, PNG, WebP • max 5 MB each)
+              Product Images * (1–3 images: JPEG, PNG, WebP • max 5 MB each)
             </label>
             <label
               htmlFor="sell-images"

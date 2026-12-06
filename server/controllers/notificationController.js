@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { Notification } = require('../models');
+const { Notification, User } = require('../models');
 const { getNotificationSummary } = require('../services/notificationService');
 
 exports.listNotifications = async (req, res) => {
@@ -8,12 +8,18 @@ exports.listNotifications = async (req, res) => {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 20));
     const skip = (page - 1) * limit;
+    const filterMode = req.query.filter === 'unread' ? 'unread' : 'all';
+
+    const query = { recipient: userId };
+    if (filterMode === 'unread') {
+      query.isRead = false;
+    }
 
     const [total, notifications, summary] = await Promise.all([
-      Notification.countDocuments({ recipient: userId }),
-      Notification.find({ recipient: userId })
+      Notification.countDocuments(query),
+      Notification.find(query)
         .populate('sender', 'name username avatarUrl')
-        .sort({ createdAt: -1 })
+        .sort({ lastEventAt: -1, createdAt: -1 })
         .skip(skip)
         .limit(limit),
       getNotificationSummary(userId),
@@ -28,6 +34,8 @@ exports.listNotifications = async (req, res) => {
       link: n.link,
       relatedResourceId: n.relatedResourceId,
       relatedResourceType: n.relatedResourceType,
+      groupCount: n.groupCount || 1,
+      lastEventAt: n.lastEventAt || n.createdAt,
       metadata: n.metadata || {},
       is_read: n.isRead,
       isRead: n.isRead,
@@ -46,7 +54,7 @@ exports.listNotifications = async (req, res) => {
       pagination: {
         total,
         page,
-        pages: Math.ceil(total / limit),
+        pages: Math.max(1, Math.ceil(total / limit)),
       },
     });
   } catch (err) {
@@ -104,5 +112,72 @@ exports.markAllAsRead = async (req, res) => {
     return res.json({ message: 'All notifications marked as read.', summary });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to mark all notifications as read.' });
+  }
+};
+
+exports.deleteNotification = async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid notification ID.' });
+    }
+
+    const deleted = await Notification.findOneAndDelete({
+      _id: req.params.id,
+      recipient: req.user._id,
+    });
+
+    if (!deleted) {
+      return res.status(404).json({ error: 'Notification not found.' });
+    }
+
+    const summary = await getNotificationSummary(req.user._id);
+    return res.json({ message: 'Notification deleted.', summary });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to delete notification.' });
+  }
+};
+
+exports.clearReadNotifications = async (req, res) => {
+  try {
+    const result = await Notification.deleteMany({
+      recipient: req.user._id,
+      isRead: true,
+    });
+
+    const summary = await getNotificationSummary(req.user._id);
+    return res.json({
+      message: 'Cleared read notifications.',
+      deletedCount: result.deletedCount || 0,
+      summary,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to clear read notifications.' });
+  }
+};
+
+exports.updatePreferences = async (req, res) => {
+  try {
+    const { discussionComments, marketplaceMessages, announcements } = req.body || {};
+    const user = await User.findById(req.user._id);
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+
+    const current = user.notificationPreferences || {};
+    user.notificationPreferences = {
+      discussionComments:
+        typeof discussionComments === 'boolean' ? discussionComments : current.discussionComments !== false,
+      marketplaceMessages:
+        typeof marketplaceMessages === 'boolean' ? marketplaceMessages : current.marketplaceMessages !== false,
+      announcements:
+        typeof announcements === 'boolean' ? announcements : current.announcements !== false,
+    };
+
+    await user.save();
+    return res.json({
+      message: 'Notification preferences updated.',
+      notificationPreferences: user.toAuthUser().notificationPreferences,
+      user: user.toAuthUser(),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to update notification preferences.' });
   }
 };

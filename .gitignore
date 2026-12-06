@@ -1,54 +1,20 @@
-# Environment variables and secrets
+node_modules/
+server/node_modules/
+client/node_modules/
+client/dist/
+.vite/
 .env
 .env.*
 !.env.example
-!.env.*.example
-*.pem
-*.key
-
-# Dependencies
-node_modules/
-
-# Build output
-dist/
-build/
-.vite/
-
-# Uploaded user files
-uploads/
-
-# Database files and backups
-*.db
-*.sqlite
-*.sqlite3
-*.bson
-dump/
+server/.env
+server/.env.*
+!server/.env.example
+server/database.sqlite*
+server/db/backup/
+server/uploads/*
+!server/uploads/.gitkeep
 backups/
-data/db/
-
-# Logs
 *.log
-logs/
-
-# Testing
-coverage/
-playwright-report/
-test-results/
-.cache/
-.auth/
-
-# Temporary files
-tmp/
-temp/
-
-# IDE and operating system
-.vscode/
-.idea/
-.DS_Store
-Thumbs.db
-# Internal development reports
-BUG_FIX_REPORT.md
-DATABASE_VERIFICATION.md
-OLLAMA_VERIFICATION.md
-# Archives
 *.zip
+test-results/
+playwright-report/
