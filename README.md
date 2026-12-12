@@ -62,6 +62,9 @@ npm start
 
 See [FREE_DEPLOYMENT_GUIDE.md](FREE_DEPLOYMENT_GUIDE.md) for exact step-by-step instructions covering Render Free (`render.yaml`), MongoDB Atlas M0 Network Access, GridFS storage quotas, Groq Free API setup, admin creation, and backups.
 
+# Student Hub
+
+**Live demo:** [Open Student Hub](https://student-hub-snyi.onrender.com/)
 ---
 
 ## Testing
